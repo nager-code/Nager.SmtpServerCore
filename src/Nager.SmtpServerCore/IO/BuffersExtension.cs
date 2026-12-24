@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Buffers;
-using System.Runtime.CompilerServices;
 
 namespace Nager.SmtpServerCore.IO
 {
@@ -14,124 +13,92 @@ namespace Nager.SmtpServerCore.IO
         /// </summary>
         /// <param name="source">The source to find the sequence in.</param>
         /// <param name="sequence">The sequence to find in the source.</param>
-        /// <param name="head">The position that the sequence was found.</param>
+        /// <param name="head">The position to start at. It is set to the position that the sequence was found at, or when the sequence
+        /// could not be found, to the position to continue at when more data has been added to the source.</param>
         /// <param name="tail">The position that the sequence ended.</param>
         /// <returns>Returns true if the sequence could be found, false if not.</returns>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryFind(this ReadOnlySequence<byte> source, ReadOnlySpan<byte> sequence, ref SequencePosition head, out SequencePosition tail)
         {
             tail = default;
 
-            // move to the first span
             var position = head;
+            var segment = position;
 
-            if (TryMoveNext(ref source, ref position, out var span) == false)
+            while (source.TryGet(ref position, out var memory, advance: true))
             {
-                return false;
-            }
+                var span = memory.Span;
 
-            var index = span.IndexOf(sequence);
+                // the sequence is completely within this segment
+                var index = span.IndexOf(sequence);
 
-            if (index != -1)
-            {
-                head = source.GetPosition(index, head);
-                tail = source.GetPosition(sequence.Length, head);
-
-                return true;
-            }
-
-            if (source.IsSingleSegment)
-            {
-                // nothing else can be done here
-                return false;
-            }
-
-            while (true)
-            {
-                tail = position;
-
-                // move to the next span
-                if (TryMoveNext(ref source, ref position, out var next) == false)
+                if (index == -1)
                 {
-                    return false;
+                    // the sequence begins at the end of this segment and continues in the segments that follow
+                    index = IndexOfAcrossSegments(in source, segment, span, sequence);
                 }
-
-                if (TryMatchAcrossBoundary(span, next, sequence, out index))
-                {
-                    head = source.GetPosition(index, head);
-                    tail = source.GetPosition(sequence.Length - (span.Length - index), tail);
-
-                    return true;
-                }
-
-                span = next;
-                head = tail;
-
-                index = span.IndexOf(sequence);
 
                 if (index != -1)
                 {
-                    head = source.GetPosition(index, head);
+                    head = source.GetPosition(index, segment);
                     tail = source.GetPosition(sequence.Length, head);
 
                     return true;
                 }
+
+                segment = position;
             }
-        }
 
-        static bool TryMatchAcrossBoundary(ReadOnlySpan<byte> previous, ReadOnlySpan<byte> next, ReadOnlySpan<byte> sequence, out int index)
-        {
-            // we will only call this if a complete match in the previous span isnt found 
-            // so we only need to start matching from one byte short of the full sequence
-            var partial = sequence.Slice(0, sequence.Length - 1);
-
-            if (TryMatchEnd(previous, partial, out index))
+            if (head.GetObject() != null)
             {
-                partial = sequence.Slice(index);
+                // The end of the source can be the beginning of the sequence, the remainder of it has not been received yet. The search
+                // has to continue in front of these bytes, wherever the boundaries of the segments are and however many bytes arrive next.
+                var remaining = source.Slice(head);
+                var incomplete = Math.Min(remaining.Length, Math.Max(sequence.Length - 1, 0));
 
-                if (next.StartsWith(partial))
-                {
-                    // adjust the index to the position it was found in the previous span
-                    index = previous.Length - index;
-                    return true;
-                }
+                head = remaining.GetPosition(remaining.Length - incomplete);
             }
 
             return false;
         }
 
-        static bool TryMatchEnd(ReadOnlySpan<byte> span, ReadOnlySpan<byte> sequence, out int index)
+        static int IndexOfAcrossSegments(in ReadOnlySequence<byte> source, SequencePosition segment, ReadOnlySpan<byte> span, ReadOnlySpan<byte> sequence)
         {
-            var partial = sequence;
-
-            while (partial.Length > 0)
+            for (var index = Math.Max(span.Length - sequence.Length + 1, 0); index < span.Length; index++)
             {
-                if (span.EndsWith(partial))
+                if (sequence.StartsWith(span.Slice(index)) && StartsWith(source.Slice(source.GetPosition(index, segment)), sequence))
                 {
-                    index = partial.Length;
-                    return true;
+                    return index;
                 }
-
-                partial = partial.Slice(0, partial.Length - 1);
             }
 
-            index = default;
-            return false;
+            return -1;
         }
 
-        static bool TryMoveNext(ref ReadOnlySequence<byte> source, ref SequencePosition position, out ReadOnlySpan<byte> span)
+        static bool StartsWith(ReadOnlySequence<byte> source, ReadOnlySpan<byte> value)
         {
-            while (source.TryGet(ref position, out var memory, advance: true))
+            if (source.Length < value.Length)
             {
-                if (memory.Length > 0)
-                {
-                    span = memory.Span;
-                    return true;
-                }
+                return false;
             }
 
-            span = default;
-            return false;
+            foreach (var memory in source)
+            {
+                var span = memory.Span;
+
+                if (span.Length >= value.Length)
+                {
+                    return span.StartsWith(value);
+                }
+
+                if (value.StartsWith(span) == false)
+                {
+                    return false;
+                }
+
+                value = value.Slice(span.Length);
+            }
+
+            return value.IsEmpty;
         }
 
         /// <summary>

@@ -28,6 +28,7 @@
 - A SIZE larger than 2 GB bypassed the size check of MAIL.
 - `NOOP` with a text was rejected.
 - A message without content (`.` directly after DATA) was not recognized, the server waited for more data.
+- The end of a message was not found when it was spread over three receive buffers, or when it crossed the boundary of two receive buffers and did not arrive at once. The server waited for more data and the client for the reply.
 - The additional dot of a line starting with a dot was not removed from the first line of a message.
 - After a message that was not accepted, the next MAIL was rejected with `501 expected DATA`.
 - AUTH PLAIN only passed the first line of a password to the user authenticator, and answered malformed credentials with two replies.

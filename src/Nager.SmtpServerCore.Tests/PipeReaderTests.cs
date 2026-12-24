@@ -1,5 +1,7 @@
 ﻿using Nager.SmtpServerCore.IO;
+using Nager.SmtpServerCore.Tests.Mocks;
 using Nager.SmtpServerCore.Text;
+using System.Buffers;
 using System.IO;
 using System.IO.Pipelines;
 using System.Text;
@@ -92,6 +94,40 @@ namespace Nager.SmtpServerCore.Tests
 
             // assert
             Assert.Equal("abcd\r\n.1234", text);
+        }
+
+        [Fact]
+        public async Task DotBlock_IsFoundHoweverTheDataArrives()
+        {
+            // 16 bytes fit into one block of the receive buffer, so the end of the message is spread over two blocks for some of the lengths
+            for (var length = 8; length <= 24; length++)
+            {
+                var content = new string('a', length);
+                var data = Encoding.ASCII.GetBytes(content + "\r\n.\r\n");
+
+                // the data arrives in three parts
+                for (var first = 1; first < data.Length - 1; first++)
+                {
+                    for (var second = first + 1; second < data.Length; second++)
+                    {
+                        var stream = new ChunkedStream(data[..first], data[first..second], data[second..]);
+                        var reader = PipeReader.Create(stream, new StreamPipeReaderOptions(bufferSize: 16, minimumReadSize: 1));
+
+                        string? text = null;
+                        await reader.ReadDotBlockAsync(
+                            buffer =>
+                            {
+                                text = Encoding.ASCII.GetString(buffer.ToArray());
+
+                                return Task.CompletedTask;
+                            },
+                            new MaxMessageSizeOptions(),
+                            TestContext.Current.CancellationToken);
+
+                        Assert.True(text == content, $"{length} bytes that arrive as {first} + {second - first} + {data.Length - second} bytes: the end of the message was {(text == null ? "not found" : "found at the wrong place")}");
+                    }
+                }
+            }
         }
     }
 }
