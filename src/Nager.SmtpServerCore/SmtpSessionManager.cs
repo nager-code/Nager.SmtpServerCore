@@ -87,12 +87,20 @@ namespace Nager.SmtpServerCore
         {
             var endpoint = handle.SessionContext.EndpointDefinition;
 
-            if (endpoint.IsSecure && endpoint.CertificateFactory != null)
+            if (endpoint.IsSecure == false)
             {
-                var serverCertificate = endpoint.CertificateFactory.GetServerCertificate(handle.SessionContext);
-
-                await handle.SessionContext.Pipe.UpgradeAsync(serverCertificate, endpoint.SupportedSslProtocols, cancellationToken).ConfigureAwait(false);
+                return;
             }
+
+            if (endpoint.CertificateFactory == null)
+            {
+                // the session must never continue over an unprotected connection, the client would send its credentials and messages in plain text
+                throw new InvalidOperationException($"The endpoint {endpoint.Endpoint} is secure but has no certificate.");
+            }
+
+            var serverCertificate = endpoint.CertificateFactory.GetServerCertificate(handle.SessionContext);
+
+            await handle.SessionContext.Pipe.UpgradeAsync(serverCertificate, endpoint.SupportedSslProtocols, cancellationToken).ConfigureAwait(false);
         }
 
         internal Task WaitAsync()

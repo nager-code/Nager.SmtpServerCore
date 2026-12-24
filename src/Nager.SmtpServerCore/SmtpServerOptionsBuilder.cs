@@ -102,6 +102,10 @@ namespace Nager.SmtpServerCore
         /// <param name="port">The port to add as the endpoint.</param>
         /// <param name="isSecure">Indicates whether the port is secure by default.</param>
         /// <returns>A OptionsBuilder to continue building on.</returns>
+        /// <exception cref="InvalidOperationException">
+        /// <paramref name="isSecure"/> is true. A secure endpoint needs a certificate that cannot be set here,
+        /// use <c>Endpoint(builder => builder.Port(port, isSecure: true).Certificate(certificate))</c> instead.
+        /// </exception>
         public SmtpServerOptionsBuilder Port(int port, bool isSecure)
         {
             Endpoint(new EndpointDefinitionBuilder().Port(port).IsSecure(isSecure).Build());

@@ -123,8 +123,11 @@ namespace Nager.SmtpServerCore
         /// </summary>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>A task which performs the operation.</returns>
+        /// <exception cref="InvalidOperationException">The options are not valid, e.g. a secure endpoint has no certificate.</exception>
         public async Task StartAsync(CancellationToken cancellationToken)
         {
+            ValidateOptions();
+
             var tasks = _options.Endpoints.Select(e => ListenAsync(e, cancellationToken));
 
             await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -132,6 +135,20 @@ namespace Nager.SmtpServerCore
             _shutdownTask.TrySetResult(true);
 
             await _sessionManager.WaitAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Verifies the options that cannot be verified when they are built, an endpoint definition can be an own implementation.
+        /// </summary>
+        void ValidateOptions()
+        {
+            foreach (var endpoint in _options.Endpoints)
+            {
+                if (endpoint.IsSecure && endpoint.CertificateFactory == null)
+                {
+                    throw new InvalidOperationException($"The endpoint {endpoint.Endpoint} is secure but has no certificate.");
+                }
+            }
         }
 
         /// <summary>

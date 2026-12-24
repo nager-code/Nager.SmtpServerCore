@@ -25,6 +25,7 @@ namespace Nager.SmtpServerCore
         /// Build the endpoint definition.
         /// </summary>
         /// <returns>The endpoint definition that was built.</returns>
+        /// <exception cref="InvalidOperationException">The endpoint is secure but no certificate has been set.</exception>
         public IEndpointDefinition Build()
         {
             var definition = new EndpointDefinition
@@ -34,6 +35,12 @@ namespace Nager.SmtpServerCore
             };
 
             _setters.ForEach(setter => setter(definition));
+
+            if (definition.IsSecure && definition.CertificateFactory == null)
+            {
+                // without a certificate the connection cannot be protected, the endpoint must never fall back to an unprotected connection
+                throw new InvalidOperationException("A secure endpoint needs a certificate: use Endpoint(builder => builder.Port(465, isSecure: true).Certificate(certificate)).");
+            }
 
             return definition;
         }
@@ -78,7 +85,7 @@ namespace Nager.SmtpServerCore
         /// </summary>
         /// <param name="value">true to enable SSL by default, false if not.</param>
         /// <returns>The endpoint builder to continue building on.</returns>
-        /// <remarks>If this is set to true, then SSL will be enabled during the connection phase.</remarks>
+        /// <remarks>If this is set to true, then SSL will be enabled during the connection phase. A secure endpoint needs a certificate, see <see cref="Certificate(X509Certificate)"/>.</remarks>
         public EndpointDefinitionBuilder IsSecure(bool value)
         {
             _setters.Add(definition => definition.IsSecure = value);
