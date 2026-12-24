@@ -1,5 +1,6 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
+using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
@@ -205,6 +206,63 @@ namespace Nager.SmtpServerCore.Tests
         {
             Assert.True(TryMake(line, out var command, out var errorResponse), errorResponse?.Message);
             Assert.IsType<NoopCommand>(command);
+        }
+
+        [Theory]
+        [InlineData("RCPT TO:<Postmaster>", "Postmaster")]
+        [InlineData("rcpt to:<POSTMASTER> NOTIFY=NEVER", "POSTMASTER")]
+        [InlineData("RCPT TO: <postmaster> ", "postmaster")]
+        public void Rcpt_AcceptsThePostmasterWithoutADomain(string line, string user)
+        {
+            Assert.True(TryMake(line, out var command, out var errorResponse), errorResponse?.Message);
+
+            var address = Assert.IsType<RcptCommand>(command).Address;
+
+            Assert.Equal(user, address.User);
+            Assert.Equal(string.Empty, address.Host);
+        }
+
+        [Theory]
+        [InlineData("RCPT TO:<webmaster>", "syntax error")]
+        [InlineData("RCPT TO:<Postmaster@>", "syntax error")]
+        [InlineData("RCPT TO:< Postmaster>", "syntax error")]
+        [InlineData("RCPT TO:<Postmaster >", "syntax error")]
+        [InlineData("RCPT TO:<Postmasters>", "syntax error")]
+        [InlineData("RCPT TO:Postmaster", "syntax error")]
+        [InlineData("RCPT TO:<Postmaster> !!!", "parameters")]
+        [InlineData("MAIL FROM:<Postmaster>", "sender")]
+        public void OnlyThePostmaster_IsAddressedWithoutADomain(string line, string reason)
+        {
+            var successful = TryMake(line, out var command, out var errorResponse);
+
+            Assert.False(successful);
+            Assert.Null(command);
+            Assert.Equal(SmtpReplyCode.SyntaxError, errorResponse.ReplyCode);
+            Assert.Contains(reason, errorResponse.Message);
+        }
+
+        [Fact]
+        public async Task MessageForThePostmaster_IsStoredWithTheRecipient()
+        {
+            var store = new MockMessageStore();
+            var serviceProvider = new ServiceProvider();
+            serviceProvider.Add(store);
+
+            var client = new MockClientStream("EHLO client\r\nMAIL FROM:<from@example.com>\r\nRCPT TO:<Postmaster>\r\nDATA\r\nSubject: test\r\n\r\ntext\r\n.\r\nQUIT\r\n");
+            var options = new SmtpServerOptionsBuilder().ServerName("localhost").Build();
+            var context = new SmtpSessionContext(serviceProvider, options, new EndpointDefinitionBuilder().Build())
+            {
+                Pipe = new SecurableDuplexPipe(client, () => { })
+            };
+
+            await new SmtpSession(context).RunAsync(TestContext.Current.CancellationToken);
+
+            var message = Assert.Single(store.Messages);
+            var recipient = Assert.Single(message.Transaction.To);
+
+            Assert.Equal("Postmaster", recipient.User);
+            Assert.Equal(string.Empty, recipient.Host);
+            Assert.Equal("Postmaster", recipient.AsAddress());
         }
 
         [Fact]

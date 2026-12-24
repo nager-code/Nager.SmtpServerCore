@@ -264,7 +264,7 @@ namespace Nager.SmtpServerCore.Protocol
         }
 
         /// <summary>
-        /// Make a RCPT command: "RCPT TO:" Forward-path [SP Rcpt-parameters]
+        /// Make a RCPT command: "RCPT TO:" ( "&lt;Postmaster&gt;" / Forward-path ) [SP Rcpt-parameters]
         /// </summary>
         bool TryMakeRcpt(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
         {
@@ -284,7 +284,7 @@ namespace Nager.SmtpServerCore.Protocol
             // according to the spec, whitespace isnt allowed here anyway
             SmtpSyntax.SkipWhiteSpace(line, ref position);
 
-            if (SmtpSyntax.TryReadPath(line, ref position, out var mailbox) == false)
+            if (SmtpSyntax.TryReadPath(line, ref position, out var mailbox) == false && SmtpSyntax.TryReadPostmasterPath(line, ref position, out mailbox) == false)
             {
                 errorResponse = SmtpResponse.SyntaxError;
 

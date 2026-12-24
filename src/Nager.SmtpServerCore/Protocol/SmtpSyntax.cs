@@ -750,6 +750,39 @@ namespace Nager.SmtpServerCore.Protocol
         }
 
         /// <summary>
+        /// Reads the path to the postmaster, the only mailbox that is addressed without a domain: "&lt;Postmaster&gt;" (RFC 5321 section 4.1.1.3)
+        /// </summary>
+        /// <param name="line">The line to read.</param>
+        /// <param name="position">The position to read from.</param>
+        /// <param name="mailbox">The mailbox of the postmaster, its user is written the way the client wrote it and it has no host.</param>
+        /// <returns>true if the path has been read, false if not.</returns>
+        internal static bool TryReadPostmasterPath(ReadOnlySpan<byte> line, ref int position, out IMailbox mailbox)
+        {
+            mailbox = null;
+
+            var current = position;
+
+            if (current >= line.Length || line[current] != '<')
+            {
+                return false;
+            }
+
+            current++;
+
+            var start = current;
+
+            if (TryReadWord(line, ref current, "postmaster"u8) == false || current >= line.Length || line[current] != '>')
+            {
+                return false;
+            }
+
+            mailbox = new Mailbox(Encoding.ASCII.GetString(line.Slice(start, current - start)), string.Empty);
+            position = current + 1;
+
+            return true;
+        }
+
+        /// <summary>
         /// Reads the path of a sender: Path / "&lt;&gt;"
         /// </summary>
         /// <param name="line">The line to read.</param>

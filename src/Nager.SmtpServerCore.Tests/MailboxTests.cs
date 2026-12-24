@@ -46,6 +46,30 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal("example.com", mailbox.Host);
         }
 
+        [Theory]
+        [InlineData("Postmaster")]
+        [InlineData("postmaster")]
+        [InlineData("POSTMASTER")]
+        public void Postmaster_CanBeAddressedWithoutADomain(string address)
+        {
+            // RFC 5321 section 4.1.1.3: the server has to accept this address
+            var mailbox = ParseRecipient(address);
+
+            Assert.Equal(address, mailbox.User);
+            Assert.Equal(string.Empty, mailbox.Host);
+            Assert.Equal(address, mailbox.AsAddress());
+        }
+
+        [Fact]
+        public void AddressWithoutAHost_IsReadAndWrittenTheSameWay()
+        {
+            var mailbox = new Mailbox("Postmaster");
+
+            Assert.Equal("Postmaster", mailbox.User);
+            Assert.Equal(string.Empty, mailbox.Host);
+            Assert.Equal("Postmaster", new Mailbox(mailbox.AsAddress()).AsAddress());
+        }
+
         [Fact]
         public void InternationalizedHost_IsPreserved()
         {

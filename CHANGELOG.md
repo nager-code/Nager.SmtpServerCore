@@ -27,6 +27,7 @@
 
 ### Fixed
 
+- `RCPT TO:<Postmaster>` was rejected, RFC 5321 requires a server to accept the postmaster without a domain. The recipient is passed on with the user as written and an empty host, `AsAddress` returns it without an `@` and `new Mailbox(address)` accepts an address without an `@`.
 - Quoted addresses were unescaped as a regular expression: a client could put line breaks into the user of an address, and an invalid escape closed the session.
 - The host of an internationalized address lost its non ASCII characters.
 - A command that crossed the boundary of two receive buffers could close the session without a reply (`NotImplementedException`, `IndexOutOfRangeException`), with pipelining after a few hundred commands.
