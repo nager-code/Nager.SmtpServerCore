@@ -42,12 +42,12 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Gets the options that the server was created with.
         /// </summary>
-        ISmtpServerOptions ServerOptions { get; }
+        SmtpServerOptions ServerOptions { get; }
 
         /// <summary>
         /// Gets the endpoint definition.
         /// </summary>
-        IEndpointDefinition EndpointDefinition { get; }
+        EndpointDefinition EndpointDefinition { get; }
 
         /// <summary>
         /// Gets the pipeline to read from and write to.

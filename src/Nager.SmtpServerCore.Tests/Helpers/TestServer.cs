@@ -23,7 +23,7 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         readonly List<int> _ports = new List<int>();
         int _endedSessions;
 
-        TestServer(ISmtpServerOptions options, IServiceProvider serviceProvider)
+        TestServer(SmtpServerOptions options, IServiceProvider serviceProvider)
         {
             var listenerFactory = serviceProvider.GetService(typeof(IEndpointListenerFactory)) as EndpointListenerFactory ?? new EndpointListenerFactory();
             listenerFactory.EndpointStarted += (_, args) => _ports.Add(((IPEndPoint)args.LocalEndPoint).Port);
@@ -73,7 +73,7 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         /// <summary>
         /// Starts a server with the given options, the endpoints should use <see cref="LoopbackEndpoint"/>.
         /// </summary>
-        public static TestServer Start(ISmtpServerOptions options, IServiceProvider serviceProvider)
+        public static TestServer Start(SmtpServerOptions options, IServiceProvider serviceProvider)
         {
             return new TestServer(options, serviceProvider);
         }

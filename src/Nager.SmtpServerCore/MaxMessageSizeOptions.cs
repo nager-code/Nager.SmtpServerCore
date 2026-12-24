@@ -4,18 +4,18 @@
     /// Represents configuration settings for enforcing a maximum message size in SMTP,
     /// including the size limit in bytes and the behavior when that limit is exceeded.
     /// </summary>
-    public class MaxMessageSizeOptions : IMaxMessageSizeOptions
+    public sealed class MaxMessageSizeOptions
     {
         /// <summary>
-        /// Gets or sets the maximum allowed message size in bytes,
+        /// Gets the maximum allowed message size in bytes,
         /// as specified by the SMTP SIZE extension (RFC 1870).
         /// </summary>
-        public int Length { get; set; }
+        public int Length { get; init; }
 
         /// <summary>
-        /// Gets or sets the handling strategy for messages that exceed the maximum allowed size.
+        /// Gets the handling strategy for messages that exceed the maximum allowed size.
         /// </summary>
-        public MaxMessageSizeHandling Handling { get; set; }
+        public MaxMessageSizeHandling Handling { get; init; }
 
         /// <summary>
         /// Initializes a new instance of the <see cref="MaxMessageSizeOptions"/> class 

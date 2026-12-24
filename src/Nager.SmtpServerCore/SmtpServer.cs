@@ -33,7 +33,7 @@ namespace Nager.SmtpServerCore
         /// </summary>
         public event EventHandler<SessionEventArgs>? SessionCancelled;
 
-        readonly ISmtpServerOptions _options;
+        readonly SmtpServerOptions _options;
         readonly IServiceProvider _serviceProvider;
         readonly IEndpointListenerFactory _endpointListenerFactory;
         readonly SmtpSessionManager _sessionManager;
@@ -50,7 +50,7 @@ namespace Nager.SmtpServerCore
         /// </summary>
         /// <param name="options">The SMTP server options.</param>
         /// <param name="serviceProvider">The service provider to use when resolving services.</param>
-        public SmtpServer(ISmtpServerOptions options, IServiceProvider serviceProvider)
+        public SmtpServer(SmtpServerOptions options, IServiceProvider serviceProvider)
         {
             ArgumentNullException.ThrowIfNull(options);
 
@@ -152,14 +152,14 @@ namespace Nager.SmtpServerCore
             // The sessions are only cancelled by the caller, or when the server is disposed.
             using var sessionTokenSource = CancellationTokenSource.CreateLinkedTokenSource(_disposeTokenSource.Token, cancellationToken);
 
-            var endpointListeners = new List<KeyValuePair<IEndpointDefinition, IEndpointListener>>();
+            var endpointListeners = new List<KeyValuePair<EndpointDefinition, IEndpointListener>>();
 
             try
             {
                 // every endpoint is opened before the first connection is accepted, so the caller gets to know when one of them is not available
                 foreach (var endpointDefinition in _options.Endpoints)
                 {
-                    endpointListeners.Add(new KeyValuePair<IEndpointDefinition, IEndpointListener>(endpointDefinition, _endpointListenerFactory.CreateListener(endpointDefinition)));
+                    endpointListeners.Add(new KeyValuePair<EndpointDefinition, IEndpointListener>(endpointDefinition, _endpointListenerFactory.CreateListener(endpointDefinition)));
                 }
 
                 var tasks = endpointListeners.Select(e => ListenAsync(e.Key, e.Value, listenerTokenSource.Token, sessionTokenSource.Token));
@@ -232,7 +232,7 @@ namespace Nager.SmtpServerCore
         /// <param name="listenerToken">The cancellation token that stops the listener.</param>
         /// <param name="sessionToken">The cancellation token that cancels the sessions.</param>
         /// <returns>A task which performs the operation.</returns>
-        async Task ListenAsync(IEndpointDefinition endpointDefinition, IEndpointListener endpointListener, CancellationToken listenerToken, CancellationToken sessionToken)
+        async Task ListenAsync(EndpointDefinition endpointDefinition, IEndpointListener endpointListener, CancellationToken listenerToken, CancellationToken sessionToken)
         {
             var retryDelay = TimeSpan.Zero;
 

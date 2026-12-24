@@ -71,9 +71,9 @@ namespace Nager.SmtpServerCore.Tests
         /// </summary>
         sealed class SmtpServerUnderTest : IAsyncDisposable
         {
-            readonly ISmtpServerOptions _options;
+            readonly SmtpServerOptions _options;
             readonly ServiceProvider _serviceProvider = new ServiceProvider();
-            readonly IEndpointDefinition _endpointDefinition = new EndpointDefinitionBuilder().Build();
+            readonly EndpointDefinition _endpointDefinition = new EndpointDefinitionBuilder().Build();
             readonly SmtpSessionManager _manager;
             readonly ConcurrentDictionary<SmtpSessionContext, ConnectedClient> _clients = new();
 

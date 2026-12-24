@@ -28,7 +28,7 @@ namespace Nager.SmtpServerCore
         /// <param name="serviceProvider">The service provider instance.</param>
         /// <param name="options">The server options.</param>
         /// <param name="endpointDefinition">The endpoint definition.</param>
-        internal SmtpSessionContext(IServiceProvider serviceProvider, ISmtpServerOptions options, IEndpointDefinition endpointDefinition)
+        internal SmtpSessionContext(IServiceProvider serviceProvider, SmtpServerOptions options, EndpointDefinition endpointDefinition)
         {
             SessionId = Guid.NewGuid();
             ServiceProvider = serviceProvider;
@@ -77,10 +77,10 @@ namespace Nager.SmtpServerCore
         public IServiceProvider ServiceProvider { get; }
 
         /// <inheritdoc />
-        public ISmtpServerOptions ServerOptions { get; }
+        public SmtpServerOptions ServerOptions { get; }
 
         /// <inheritdoc />
-        public IEndpointDefinition EndpointDefinition { get; }
+        public EndpointDefinition EndpointDefinition { get; }
 
         /// <inheritdoc />
         // it is set as soon as the connection has been accepted, a session is only started with a pipe

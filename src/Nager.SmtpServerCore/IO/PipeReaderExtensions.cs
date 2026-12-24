@@ -28,7 +28,7 @@ namespace Nager.SmtpServerCore.IO
         /// <param name="maxLength">The maximum number of bytes that may precede the sequence, 0 for no limit.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The value that was read from the buffer.</returns>
-        static async ValueTask ReadUntilAsync(PipeReader reader, byte[] sequence, Func<ReadOnlySequence<byte>, Task> func, IMaxMessageSizeOptions maxMessageSizeOptions, long maxLength, CancellationToken cancellationToken)
+        static async ValueTask ReadUntilAsync(PipeReader reader, byte[] sequence, Func<ReadOnlySequence<byte>, Task> func, MaxMessageSizeOptions maxMessageSizeOptions, long maxLength, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(reader);
 
@@ -85,7 +85,7 @@ namespace Nager.SmtpServerCore.IO
         /// <param name="maxLineLength">The maximum number of bytes allowed in a line (excluding the CRLF), 0 for no limit.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>A task that can be used to wait on the operation on complete.</returns>
-        internal static ValueTask ReadLineAsync(this PipeReader reader, Func<ReadOnlySequence<byte>, Task> func, IMaxMessageSizeOptions maxMessageSizeOptions, int maxLineLength, CancellationToken cancellationToken = default)
+        internal static ValueTask ReadLineAsync(this PipeReader reader, Func<ReadOnlySequence<byte>, Task> func, MaxMessageSizeOptions maxMessageSizeOptions, int maxLineLength, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(reader);
 
@@ -100,7 +100,7 @@ namespace Nager.SmtpServerCore.IO
         /// <param name="maxLineLength">The maximum number of bytes allowed in a line (excluding the CRLF), 0 for no limit.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>A task that can be used to wait on the operation on complete.</returns>
-        internal static ValueTask<string> ReadLineAsync(this PipeReader reader, IMaxMessageSizeOptions maxMessageSizeOptions, int maxLineLength, CancellationToken cancellationToken = default)
+        internal static ValueTask<string> ReadLineAsync(this PipeReader reader, MaxMessageSizeOptions maxMessageSizeOptions, int maxLineLength, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(reader);
 
@@ -116,7 +116,7 @@ namespace Nager.SmtpServerCore.IO
         /// <param name="maxLineLength">The maximum number of bytes allowed in a line (excluding the CRLF), 0 for no limit.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>A task that can be used to wait on the operation on complete.</returns>
-        internal static async ValueTask<string> ReadLineAsync(this PipeReader reader, Encoding encoding, IMaxMessageSizeOptions maxMessageSizeOptions, int maxLineLength, CancellationToken cancellationToken = default)
+        internal static async ValueTask<string> ReadLineAsync(this PipeReader reader, Encoding encoding, MaxMessageSizeOptions maxMessageSizeOptions, int maxLineLength, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(reader);
 
@@ -144,7 +144,7 @@ namespace Nager.SmtpServerCore.IO
         /// <param name="maxMessageSizeOptions">Handling of MaxMessageSize, this is the only limit that applies to the block.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The value that was read from the buffer.</returns>
-        internal static async ValueTask ReadDotBlockAsync(this PipeReader reader, Func<ReadOnlySequence<byte>, Task> func, IMaxMessageSizeOptions maxMessageSizeOptions, CancellationToken cancellationToken = default)
+        internal static async ValueTask ReadDotBlockAsync(this PipeReader reader, Func<ReadOnlySequence<byte>, Task> func, MaxMessageSizeOptions maxMessageSizeOptions, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(reader);
 

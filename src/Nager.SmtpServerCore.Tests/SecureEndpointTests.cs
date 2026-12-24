@@ -46,8 +46,8 @@ namespace Nager.SmtpServerCore.Tests
         [Fact]
         public async Task Server_DoesNotStart_WhenASecureEndpointHasNoCertificate()
         {
-            // an own implementation of the endpoint definition is not verified by the builder
-            var options = new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(new SecureEndpointWithoutCertificate()).Build();
+            // the options are checked again when the server starts
+            var options = new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(SecureEndpointWithoutCertificate()).Build();
             using var server = new SmtpServer(options, new ServiceProvider());
 
             await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
@@ -59,7 +59,7 @@ namespace Nager.SmtpServerCore.Tests
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Build();
             var serviceProvider = new ServiceProvider();
             var client = new MockClientStream("EHLO client\r\nQUIT\r\n");
-            var context = new SmtpSessionContext(serviceProvider, options, new SecureEndpointWithoutCertificate())
+            var context = new SmtpSessionContext(serviceProvider, options, SecureEndpointWithoutCertificate())
             {
                 Pipe = new SecurableDuplexPipe(client, () => { })
             };
@@ -76,21 +76,18 @@ namespace Nager.SmtpServerCore.Tests
             Assert.IsType<InvalidOperationException>(fault);
         }
 
-        sealed class SecureEndpointWithoutCertificate : IEndpointDefinition
+        /// <summary>
+        /// The builder does not let such an endpoint pass, the server and the session manager check it nevertheless.
+        /// </summary>
+        static EndpointDefinition SecureEndpointWithoutCertificate()
         {
-            public IPEndPoint Endpoint => TestServer.LoopbackEndpoint;
-
-            public bool IsSecure => true;
-
-            public bool AuthenticationRequired => false;
-
-            public bool AllowUnsecureAuthentication => false;
-
-            public TimeSpan SessionTimeout => TimeSpan.FromSeconds(30);
-
-            public ICertificateFactory? CertificateFactory => null;
-
-            public SslProtocols SupportedSslProtocols => SslProtocols.Tls12 | SslProtocols.Tls13;
+            return new EndpointDefinition
+            {
+                Endpoint = TestServer.LoopbackEndpoint,
+                IsSecure = true,
+                SessionTimeout = TimeSpan.FromSeconds(30),
+                SupportedSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+            };
         }
     }
 }

@@ -45,7 +45,7 @@ namespace SampleApp.Examples
 
         public sealed class CustomEndpointListenerFactory : EndpointListenerFactory
         {
-            public override IEndpointListener CreateListener(IEndpointDefinition endpointDefinition)
+            public override IEndpointListener CreateListener(EndpointDefinition endpointDefinition)
             {
                 return new CustomEndpointListener(base.CreateListener(endpointDefinition));
             }

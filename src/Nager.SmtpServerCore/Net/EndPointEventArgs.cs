@@ -13,7 +13,7 @@ namespace Nager.SmtpServerCore.Net
         /// </summary>
         /// <param name="endpointDefinition">The endpoint definition.</param>
         /// <param name="localEndPoint">The locally bound endpoint.</param>
-        public EndpointEventArgs(IEndpointDefinition endpointDefinition, EndPoint localEndPoint)
+        public EndpointEventArgs(EndpointDefinition endpointDefinition, EndPoint localEndPoint)
         {
             EndpointDefinition = endpointDefinition;
             LocalEndPoint = localEndPoint;
@@ -22,7 +22,7 @@ namespace Nager.SmtpServerCore.Net
         /// <summary>
         /// Returns the endpoint definition.
         /// </summary>
-        public IEndpointDefinition EndpointDefinition { get; }
+        public EndpointDefinition EndpointDefinition { get; }
 
         /// <summary>
         /// Returns the locally bound endpoint

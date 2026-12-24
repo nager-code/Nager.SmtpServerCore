@@ -24,13 +24,12 @@ namespace Nager.SmtpServerCore
         /// Builds the options that have been set and returns the built instance.
         /// </summary>
         /// <returns>The server options that have been set.</returns>
-        public ISmtpServerOptions Build()
+        public SmtpServerOptions Build()
         {
             var serverOptions = new SmtpServerOptions
             {
                 MaxMessageSizeOptions = new MaxMessageSizeOptions(MaxMessageSizeHandling.Strict, DefaultMaxMessageSize),
                 MaxConcurrentSessions = 100,
-                Endpoints = new List<IEndpointDefinition>(),
                 MaxRetryCount = 5,
                 MaxRcptToCount = 10,
                 MaxAuthenticationAttempts = 3,
@@ -61,9 +60,9 @@ namespace Nager.SmtpServerCore
         /// </summary>
         /// <param name="value">The endpoint to listen on.</param>
         /// <returns>A OptionsBuilder to continue building on.</returns>
-        public SmtpServerOptionsBuilder Endpoint(IEndpointDefinition value)
+        public SmtpServerOptionsBuilder Endpoint(EndpointDefinition value)
         {
-            _setters.Add(options => options.Endpoints.Add(value));
+            _setters.Add(options => options.EndpointList.Add(value));
 
             return this;
         }
@@ -270,48 +269,5 @@ namespace Nager.SmtpServerCore
 
             return this;
         }
-
-        #region SmtpServerOptions
-
-        class SmtpServerOptions : ISmtpServerOptions
-        {
-            /// <inheritdoc/>
-            public required IMaxMessageSizeOptions MaxMessageSizeOptions { get; set; }
-
-            /// <inheritdoc/>
-            public int MaxConcurrentSessions { get; set; }
-
-            /// <inheritdoc/>
-            public int MaxRetryCount { get; set; }
-
-            /// <inheritdoc/>
-            public int MaxRcptToCount { get; set; }
-
-            /// <inheritdoc/>
-            public int MaxAuthenticationAttempts { get; set; }
-
-            /// <inheritdoc/>
-            public string? ServerName { get; set; }
-
-            /// <inheritdoc/>
-            internal required List<IEndpointDefinition> Endpoints { get; set; }
-
-            /// <inheritdoc/>
-            IReadOnlyList<IEndpointDefinition> ISmtpServerOptions.Endpoints => Endpoints;
-
-            /// <inheritdoc/>
-            public TimeSpan CommandWaitTimeout { get; set; }
-
-            /// <inheritdoc/>
-            public int MaxLineLength { get; set; }
-
-            /// <inheritdoc/>
-            public bool AllowBareNewlines { get; set; }
-
-            /// <inheritdoc/>
-            public Func<ISessionContext, string>? CustomSmtpGreeting { get; set; }
-        }
-
-        #endregion
     }
 }

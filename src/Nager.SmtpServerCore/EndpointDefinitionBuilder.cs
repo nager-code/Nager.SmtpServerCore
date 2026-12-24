@@ -23,7 +23,7 @@ namespace Nager.SmtpServerCore
         /// </summary>
         /// <returns>The endpoint definition that was built.</returns>
         /// <exception cref="InvalidOperationException">The endpoint is secure but no certificate has been set.</exception>
-        public IEndpointDefinition Build()
+        public EndpointDefinition Build()
         {
             var definition = new EndpointDefinition
             {
@@ -165,35 +165,6 @@ namespace Nager.SmtpServerCore
 
             return this;
         }
-
-        #region EndpointDefinition
-
-        internal sealed class EndpointDefinition : IEndpointDefinition
-        {
-            /// <inheritdoc />
-            // it is set with Port or Endpoint, the server does not start with an endpoint that has no address
-            public IPEndPoint Endpoint { get; set; } = null!;
-
-            /// <inheritdoc />
-            public bool IsSecure { get; set; }
-
-            /// <inheritdoc />
-            public bool AuthenticationRequired { get; set; }
-
-            /// <inheritdoc />
-            public bool AllowUnsecureAuthentication { get; set; }
-
-            /// <inheritdoc />
-            public TimeSpan SessionTimeout { get; set; }
-
-            /// <inheritdoc />
-            public ICertificateFactory? CertificateFactory { get; set; }
-
-            /// <inheritdoc />
-            public SslProtocols SupportedSslProtocols { get; set; }
-        }
-
-        #endregion
 
         #region StaticCertificateFactory 
 

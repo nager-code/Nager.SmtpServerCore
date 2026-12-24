@@ -357,7 +357,7 @@ namespace Nager.SmtpServerCore.Tests
 
             public int AcceptedConnections => Volatile.Read(ref _acceptedConnections);
 
-            public override IEndpointListener CreateListener(IEndpointDefinition endpointDefinition)
+            public override IEndpointListener CreateListener(EndpointDefinition endpointDefinition)
                 => new Listener(base.CreateListener(endpointDefinition), () => Interlocked.Increment(ref _acceptedConnections));
 
             sealed class Listener : IEndpointListener
@@ -390,7 +390,7 @@ namespace Nager.SmtpServerCore.Tests
 
             public int AcceptCalls => Volatile.Read(ref _acceptCalls);
 
-            public IEndpointListener CreateListener(IEndpointDefinition endpointDefinition) => this;
+            public IEndpointListener CreateListener(EndpointDefinition endpointDefinition) => this;
 
             public async Task<ISecurableDuplexPipe> GetPipeAsync(ISessionContext context, CancellationToken cancellationToken)
             {

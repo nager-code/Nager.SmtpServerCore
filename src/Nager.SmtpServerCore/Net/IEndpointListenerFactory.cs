@@ -10,6 +10,6 @@
         /// </summary>
         /// <param name="endpointDefinition">The endpoint definition to create the listener for.</param>
         /// <returns>The endpoint listener for the specified endpoint definition.</returns>
-        IEndpointListener CreateListener(IEndpointDefinition endpointDefinition);
+        IEndpointListener CreateListener(EndpointDefinition endpointDefinition);
     }
 }

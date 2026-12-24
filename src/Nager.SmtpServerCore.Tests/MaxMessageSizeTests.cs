@@ -148,7 +148,7 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal("NOOP", line);
         }
 
-        static (SmtpSessionContext Context, MemoryStream Output) CreateContext(ISmtpServerOptions options)
+        static (SmtpSessionContext Context, MemoryStream Output) CreateContext(SmtpServerOptions options)
         {
             var output = new MemoryStream();
 
@@ -160,7 +160,7 @@ namespace Nager.SmtpServerCore.Tests
             return (context, output);
         }
 
-        static async Task<string?> ReadDotBlockAsync(PipeReader reader, IMaxMessageSizeOptions maxMessageSizeOptions)
+        static async Task<string?> ReadDotBlockAsync(PipeReader reader, MaxMessageSizeOptions maxMessageSizeOptions)
         {
             string? text = null;
 

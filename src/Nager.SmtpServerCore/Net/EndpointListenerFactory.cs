@@ -25,7 +25,7 @@ namespace Nager.SmtpServerCore.Net
         public event EventHandler<EndpointEventArgs>? EndpointStopped;
 
         /// <inheritdoc />
-        public virtual IEndpointListener CreateListener(IEndpointDefinition endpointDefinition)
+        public virtual IEndpointListener CreateListener(EndpointDefinition endpointDefinition)
         {
             var endpoint = endpointDefinition.Endpoint;
 

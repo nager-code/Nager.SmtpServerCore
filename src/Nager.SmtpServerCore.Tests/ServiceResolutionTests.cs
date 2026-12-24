@@ -16,7 +16,7 @@ namespace Nager.SmtpServerCore.Tests
     /// </summary>
     public sealed class ServiceResolutionTests
     {
-        static ISmtpServerOptions Options(Action<EndpointDefinitionBuilder>? endpoint = null)
+        static SmtpServerOptions Options(Action<EndpointDefinitionBuilder>? endpoint = null)
         {
             return new SmtpServerOptionsBuilder()
                 .ServerName("localhost")
