@@ -70,7 +70,7 @@ namespace Nager.SmtpServerCore.Protocol
             {
                 accepted = await context.Services.MailboxFilter.CanAcceptFromAsync(context, Address, (int)Math.Min(size, int.MaxValue), cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is OperationCanceledException == false && exception is SmtpResponseException == false)
+            catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false && exception is SmtpResponseException == false)
             {
                 // the mailbox filter failed, the client can try again later and the application is told why
                 throw new SmtpResponseException(SmtpResponse.LocalError, exception);

@@ -129,7 +129,7 @@ namespace Nager.SmtpServerCore.Tests
             // the client never sends its user name, the session timeout of 2 minutes was the only limit
             var reply = await client.ReadReplyAsync(TimeSpan.FromSeconds(10));
 
-            Assert.Equal("221 Timeout while waiting for input.", reply);
+            Assert.Equal("421 Timeout while waiting for input.", reply);
             Assert.Null(await client.ReadReplyAsync(TimeSpan.FromSeconds(10)));
         }
 

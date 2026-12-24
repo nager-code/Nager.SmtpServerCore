@@ -66,8 +66,9 @@ namespace Nager.SmtpServerCore
 
                 _events.SessionCompleted(new SessionEventArgs(handle.SessionContext));
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (linkedTokenSource.IsCancellationRequested)
             {
+                // an OperationCanceledException that is not the cancellation of the session is a failure like any other
                 _events.SessionCancelled(new SessionEventArgs(handle.SessionContext));
             }
             catch (Exception ex)

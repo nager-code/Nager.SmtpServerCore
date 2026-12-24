@@ -5,6 +5,9 @@
 ### Changes in behaviour
 
 - **`SmtpServer.StartAsync` returns when the server listens**, it no longer runs until the server stops. Code that awaits it to keep the server running has to call the new `RunAsync`, which behaves as `StartAsync` did. The token of `StartAsync` only cancels the start, it does not stop the server afterwards. A server is stopped with the new `StopAsync`, with `Shutdown`, with `Dispose` or with the token of `RunAsync`. A server that is running cannot be started a second time (`InvalidOperationException`).
+- A session that the server ends on its own is closed with `421` instead of `221`: after the timeout of the session, of a command or of an authentication challenge, when the server stops and after too many failed authentication attempts. `221` is the reply to QUIT, a client that had just sent a command or the end of a message read it as the positive reply to that and could consider a message as delivered that has not been stored.
+- A session that is cancelled while a message is stored is answered with `421` only. It got `554` first, which tells the client that the message is rejected for good.
+- A session that is cancelled while a command is executed raises `SessionCancelled`, it raised `SessionCompleted`.
 - A message that contains a CR or LF outside of a CRLF is rejected with `554`, such a message can hide a second message (SMTP smuggling). `SmtpServerOptionsBuilder.AllowBareNewlines()` restores the previous behaviour. `ISmtpServerOptions` has the new member `AllowBareNewlines`.
 - A secure endpoint without a certificate is rejected when it is built (`InvalidOperationException`), it used to talk to its clients without TLS. This includes `SmtpServerOptionsBuilder.Port(port, isSecure: true)`, use `Endpoint(builder => builder.Port(port, true).Certificate(certificate))`.
 - TLS 1.3 is enabled by default in addition to TLS 1.2.
@@ -65,6 +68,8 @@
 - AUTH was answered with `502` when an `IUserAuthenticator` was registered with the service provider of the application, although it was advertised.
 - A session that authenticated before STARTTLS stayed authenticated afterwards.
 - `TracingSmtpCommandVisitor` wrote the credentials of AUTH.
+- A session that was cancelled while the server waited for a command was closed without a reply, e.g. when its timeout elapsed or the server stopped. The reply was written with the token that had just been cancelled.
+- An `OperationCanceledException` of the message store, mailbox filter or user authenticator that is not the cancellation of the session, e.g. the timeout of an `HttpClient`, was taken for one: the client was told `221 The session has been cancelled.` while the session went on, and the application was not told about the failure of the store. It is handled like every other exception of a service.
 - An exception of the message store, mailbox filter or user authenticator was not reported. It is passed to `ISessionContext.ResponseException` as inner exception, the client gets `554`, `451` or `454`.
 - A handler of `SessionCreated` blocked the acceptance of other connections.
 - A failing accept was retried without a delay.

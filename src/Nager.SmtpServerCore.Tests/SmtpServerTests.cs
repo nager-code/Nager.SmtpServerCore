@@ -171,7 +171,7 @@ namespace Nager.SmtpServerCore.Tests
                 // stay silent: after the timeout the server must say goodbye and close the connection on its own
                 var goodbye = await reader.ReadLineAsync(cancellation).AsTask().WaitAsync(TimeSpan.FromSeconds(5), cancellation);
                 Assert.NotNull(goodbye);
-                Assert.StartsWith("221 ", goodbye);
+                Assert.StartsWith("421 ", goodbye);
 
                 Assert.Null(await reader.ReadLineAsync(cancellation));   // end of stream: the server closed the connection
             }
@@ -259,7 +259,7 @@ namespace Nager.SmtpServerCore.Tests
             }
 
             Assert.True(isSessionCancelled, "Smtp session is not cancelled");
-            Assert.Equal("554 \r\n221 The session has been cancelled.\r\n", smtpResponse);
+            Assert.Equal("421 The session has been cancelled.\r\n", smtpResponse);
 
             Assert.True(stopwatch.Elapsed > sessionTimeout, "SessionTimeout not reached");
         }
@@ -452,11 +452,16 @@ namespace Nager.SmtpServerCore.Tests
 
                 var welcomeByteCount = await sslStream.ReadAsync(buffer, TestContext.Current.CancellationToken);
 
+                // the server tells the client that the session is over and closes the connection
+                var farewellByteCount = await sslStream.ReadAsync(buffer, TestContext.Current.CancellationToken);
+                var farewell = Encoding.ASCII.GetString(buffer, 0, farewellByteCount);
+
                 var emptyResponseCount = await sslStream.ReadAsync(buffer, TestContext.Current.CancellationToken);
 
                 await Task.Delay(100, TestContext.Current.CancellationToken); //Add a tolerance
                 stopwatch.Stop();
 
+                Assert.Equal("421 The session has been cancelled.\r\n", farewell);
                 Assert.True(emptyResponseCount == 0, "Some data received");
                 Assert.True(stopwatch.Elapsed > sessionTimeout, $"SessionTimout not elapsed {stopwatch.Elapsed}");
             }

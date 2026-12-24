@@ -20,6 +20,7 @@ namespace Nager.SmtpServerCore.Protocol
         public const string Command = "AUTH";
 
         static readonly SmtpResponse InvalidAuthenticationData = new SmtpResponse(SmtpReplyCode.SyntaxError, "the authentication data is not valid");
+        static readonly SmtpResponse TooManyAuthenticationAttempts = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "too many failed authentication attempts");
         static readonly SmtpResponse TemporaryAuthenticationFailure = new SmtpResponse(SmtpReplyCode.ClientNotPermitted, "temporary authentication failure");
 
         /// <summary>
@@ -71,7 +72,8 @@ namespace Nager.SmtpServerCore.Protocol
 
                 if (remaining <= 0)
                 {
-                    throw new SmtpResponseException(SmtpResponse.ServiceClosingTransmissionChannel, true);
+                    // not 221, a client that already sent its next command would take that for the positive reply to it
+                    throw new SmtpResponseException(TooManyAuthenticationAttempts, true);
                 }
 
                 return false;
@@ -101,7 +103,7 @@ namespace Nager.SmtpServerCore.Protocol
 
                 return await userAuthenticator.AuthenticateAsync(context, user, password, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is OperationCanceledException == false && exception is SmtpResponseException == false)
+            catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false && exception is SmtpResponseException == false)
             {
                 // the credentials could not be checked (e.g. the user directory is not available),
                 // that is not the fault of the client and does not count as a failed attempt
@@ -212,7 +214,7 @@ namespace Nager.SmtpServerCore.Protocol
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested && cancellationToken.IsCancellationRequested == false)
             {
-                throw new SmtpResponseException(new SmtpResponse(SmtpReplyCode.ServiceClosingTransmissionChannel, "Timeout while waiting for input."), true);
+                throw new SmtpResponseException(SmtpSession.InputTimeout, true);
             }
         }
 

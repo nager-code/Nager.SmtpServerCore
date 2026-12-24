@@ -108,9 +108,9 @@ namespace Nager.SmtpServerCore.Tests
 
             await start.WaitAsync(WaitTimeout, Cancellation);
 
-            // the connection has been closed, with or without a farewell
-            var reply = await client.ReadReplyAsync();
-            Assert.True(reply == null || reply.StartsWith("221 "), reply);
+            // the client is told that the session is over
+            Assert.Equal("421 The session has been cancelled.", await client.ReadReplyAsync());
+            Assert.Null(await client.ReadReplyAsync());
         }
 
         [Theory]

@@ -16,6 +16,11 @@ namespace Nager.SmtpServerCore
         const string BufferKey = "SmtpSession:Buffer";
         static readonly TimeSpan FarewellTimeout = TimeSpan.FromSeconds(1);
 
+        // A session that the server ends on its own is closed with 421. 221 is the reply to QUIT: a client that has just sent
+        // a command, or the end of a message, would take it for the positive reply to that and consider the message as delivered.
+        static readonly SmtpResponse SessionCancelled = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "The session has been cancelled.");
+        internal static readonly SmtpResponse InputTimeout = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "Timeout while waiting for input.");
+
         readonly SmtpStateMachine _stateMachine;
         readonly SmtpSessionContext _context;
         SmtpParser? _parser;
@@ -37,10 +42,8 @@ namespace Nager.SmtpServerCore
         /// <returns>A task which performs the operation.</returns>
         internal async Task RunAsync(CancellationToken cancellationToken)
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return;
-            }
+            // a session that is cancelled is reported as cancelled, at whatever point
+            cancellationToken.ThrowIfCancellationRequested();
 
             await OutputGreetingAsync(cancellationToken).ConfigureAwait(false);
 
@@ -57,10 +60,12 @@ namespace Nager.SmtpServerCore
         {
             var retries = _context.ServerOptions.MaxRetryCount;
 
-            while (retries-- > 0 && context.IsQuitRequested == false && cancellationToken.IsCancellationRequested == false)
+            while (retries-- > 0 && context.IsQuitRequested == false)
             {
                 try
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
+
                     var command = await ReadCommandAsync(context, cancellationToken).ConfigureAwait(false);
 
                     if (command == null)
@@ -95,6 +100,14 @@ namespace Nager.SmtpServerCore
                 {
                     context.RaiseResponseException(responseException);
 
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        // the session has been cancelled while it waited for the client, nothing can be written with its token any more
+                        await WriteFarewellAsync(context, responseException.Response).ConfigureAwait(false);
+
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+
                     await context.Pipe.Output.WriteReplyAsync(responseException.Response, cancellationToken).ConfigureAwait(false);
 
                     context.IsQuitRequested = true;
@@ -107,19 +120,34 @@ namespace Nager.SmtpServerCore
 
                     await context.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    // the client gets a moment to receive the farewell, a client that does not read what the server sends must not keep the session alive
-                    using var farewellTimeout = new CancellationTokenSource(FarewellTimeout, context.TimeProvider);
+                    // the session has been cancelled while it executed a command
+                    await WriteFarewellAsync(context, SessionCancelled).ConfigureAwait(false);
 
-                    try
-                    {
-                        await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ServiceClosingTransmissionChannel, "The session has been cancelled."), farewellTimeout.Token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                    }
+                    // the session is reported as cancelled, whether the client has been told or not
+                    throw;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Tells the client that its session ends, although the token of the session has been cancelled.
+        /// </summary>
+        /// <param name="context">The session context.</param>
+        /// <param name="response">The last reply of the session.</param>
+        /// <returns>A task that completes when the reply has been written or the client did not read it in time.</returns>
+        static async Task WriteFarewellAsync(SmtpSessionContext context, SmtpResponse response)
+        {
+            // the client gets a moment to receive the farewell, a client that does not read what the server sends must not keep the session alive
+            using var farewellTimeout = new CancellationTokenSource(FarewellTimeout, context.TimeProvider);
+
+            try
+            {
+                await context.Pipe.Output.WriteReplyAsync(response, farewellTimeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
             }
         }
 
@@ -161,10 +189,10 @@ namespace Nager.SmtpServerCore
             {
                 if (timeout.IsCancellationRequested)
                 {
-                    throw new SmtpResponseException(new SmtpResponse(SmtpReplyCode.ServiceClosingTransmissionChannel, "Timeout while waiting for input."), true);
+                    throw new SmtpResponseException(InputTimeout, true);
                 }
 
-                throw new SmtpResponseException(new SmtpResponse(SmtpReplyCode.ServiceClosingTransmissionChannel, "The session has been cancelled."), true);
+                throw new SmtpResponseException(SessionCancelled, true);
             }
             finally
             {

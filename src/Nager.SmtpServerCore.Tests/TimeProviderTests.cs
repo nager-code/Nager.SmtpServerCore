@@ -48,7 +48,7 @@ namespace Nager.SmtpServerCore.Tests
 
             clock.Advance(TimeSpan.FromMinutes(1));
 
-            // the server closes the connection
+            Assert.Equal("421 The session has been cancelled.", await client.ReadReplyAsync());
             Assert.Null(await client.ReadReplyAsync());
             Assert.True(stopwatch.Elapsed < TimeSpan.FromMinutes(1), "the test must not wait for the timeout");
         }
@@ -97,7 +97,7 @@ namespace Nager.SmtpServerCore.Tests
 
             clock.Advance(TimeSpan.FromMinutes(1));
 
-            Assert.Equal("221 Timeout while waiting for input.", await client.ReadReplyAsync());
+            Assert.Equal("421 Timeout while waiting for input.", await client.ReadReplyAsync());
             Assert.Null(await client.ReadReplyAsync());
         }
 
@@ -130,7 +130,7 @@ namespace Nager.SmtpServerCore.Tests
 
             clock.Advance(TimeSpan.FromMinutes(1));
 
-            Assert.Equal("221 Timeout while waiting for input.", await client.ReadReplyAsync());
+            Assert.Equal("421 Timeout while waiting for input.", await client.ReadReplyAsync());
         }
 
         [Fact]
@@ -171,6 +171,7 @@ namespace Nager.SmtpServerCore.Tests
             var clock = new TestTimeProvider();
             var options = new SmtpServerOptionsBuilder()
                 .ServerName("localhost")
+                .CommandWaitTimeout(Timeout.InfiniteTimeSpan)
                 .Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint).SessionTimeout(TimeSpan.FromHours(1)))
                 .Build();
 
@@ -181,8 +182,7 @@ namespace Nager.SmtpServerCore.Tests
 
             clock.Advance(TimeSpan.FromHours(1));
 
-            // the server closes the connection
-            Assert.Null(await client.ReadReplyAsync());
+            Assert.Equal("421 The session has been cancelled.", await client.ReadReplyAsync());
         }
     }
 }
