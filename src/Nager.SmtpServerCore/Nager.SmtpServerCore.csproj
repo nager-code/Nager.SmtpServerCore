@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <IsAotCompatible>true</IsAotCompatible>
     <AssemblyName>Nager.SmtpServerCore</AssemblyName>
     <RootNamespace>Nager.SmtpServerCore</RootNamespace>
     <Version>0.0.0</Version>

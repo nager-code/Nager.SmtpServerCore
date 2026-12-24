@@ -23,6 +23,7 @@
 
 ### Changed
 
+- The library is marked as compatible with trimming and native AOT (`IsAotCompatible`), the analyzers for both run with every build.
 - The library is annotated for nullable reference types. What can be null says so: `ISmtpServerOptions.ServerName` and `CustomSmtpGreeting`, `IEndpointDefinition.CertificateFactory`, `AuthenticationContext.User`, `SmtpResponse.Message`, `AuthCommand.Parameter`, the result of `AsAddress` (an empty mailbox has no address) and the value of a MAIL parameter that has no value (`IReadOnlyDictionary<string, string?>`). `SmtpParser.TryMake` tells the compiler which of its two results is set. A project with nullable reference types enabled gets warnings where it does not handle these cases.
 
 ### Removed
