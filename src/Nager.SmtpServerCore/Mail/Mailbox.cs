@@ -24,15 +24,16 @@
         /// <summary>
         /// Constructor.
         /// </summary>
-        /// <param name="address">The email address to create the mailbox from.</param>
+        /// <param name="address">The email address to create the mailbox from, e.g. as returned by <see cref="MailboxExtensionMethods.AsAddress"/>.</param>
         public Mailbox(string address)
         {
-            address = address.Replace(" ", string.Empty);
+            // the host cannot contain an @, the user can when it is quoted: "user@department"@example.com
+            var index = address.LastIndexOf('@');
 
-            var index = address.IndexOf('@');
+            var user = address.Substring(0, index).Trim();
 
-            User = address.Substring(0, index);
-            Host = address.Substring(index + 1);
+            User = LocalPart.IsQuoted(user) ? LocalPart.Unquote(user) : user.Replace(" ", string.Empty);
+            Host = address.Substring(index + 1).Replace(" ", string.Empty);
         }
 
         /// <summary>

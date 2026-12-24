@@ -26,6 +26,8 @@ namespace Nager.SmtpServerCore.Mail
     {
         /// <summary>
         /// Returns the Mailbox as an Address string.
+        /// The user is quoted when it contains characters that would otherwise change the meaning of the address,
+        /// e.g. the user "user@department" of the host "example.com" is returned as "user@department"@example.com (with the quotes).
         /// </summary>
         /// <param name="mailbox">The mailbox to perform the operation on.</param>
         /// <returns>The address string that represents the mailbox.</returns>
@@ -41,7 +43,7 @@ namespace Nager.SmtpServerCore.Mail
                 return null;
             }
 
-            return string.Format(CultureInfo.InvariantCulture, "{0}@{1}", mailbox.User, mailbox.Host);
+            return string.Format(CultureInfo.InvariantCulture, "{0}@{1}", LocalPart.Quote(mailbox.User), mailbox.Host);
         }
     }
 }

@@ -5,7 +5,6 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Nager.SmtpServerCore.Protocol
 {
@@ -832,21 +831,20 @@ namespace Nager.SmtpServerCore.Protocol
 
             static Mailbox CreateMailbox(ReadOnlySequence<byte> localpart, ReadOnlySequence<byte> domainOrAddress)
             {
-                var tempLocalpart = StringUtil.Create(localpart, Encoding.UTF8)?.Trim('"');
+                var tempLocalpart = StringUtil.Create(localpart, Encoding.UTF8);
                 if (tempLocalpart == null)
                 {
                     return null;
                 }
 
-                var tempDomain = StringUtil.Create(domainOrAddress);
+                // the domain of an internationalized address is not limited to ASCII (SMTPUTF8)
+                var tempDomain = StringUtil.Create(domainOrAddress, Encoding.UTF8);
                 if (tempDomain == null)
                 {
                     return null;
                 }
 
-                var unescapedLocalpart = Regex.Unescape(tempLocalpart);
-
-                return new Mailbox(unescapedLocalpart, tempDomain);
+                return new Mailbox(LocalPart.Unquote(tempLocalpart), tempDomain);
             }
         }
 
