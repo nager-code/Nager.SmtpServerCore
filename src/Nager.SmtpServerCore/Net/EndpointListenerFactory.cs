@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Net;
 using System.Net.Sockets;
 
 namespace Nager.SmtpServerCore.Net
@@ -26,9 +27,31 @@ namespace Nager.SmtpServerCore.Net
         /// <inheritdoc />
         public virtual IEndpointListener CreateListener(IEndpointDefinition endpointDefinition)
         {
-            var tcpListener = new TcpListener(endpointDefinition.Endpoint);
-            tcpListener.Server.DualMode = true;
-            tcpListener.Start();
+            var endpoint = endpointDefinition.Endpoint;
+
+            // the default endpoint listens on all IPv6 addresses, a host without IPv6 can only offer its IPv4 addresses
+            if (Socket.OSSupportsIPv6 == false && endpoint.Address.Equals(IPAddress.IPv6Any))
+            {
+                endpoint = new IPEndPoint(IPAddress.Any, endpoint.Port);
+            }
+
+            var tcpListener = new TcpListener(endpoint);
+
+            try
+            {
+                // the dual mode accepts IPv4 connections on an IPv6 endpoint, an IPv4 socket does not support it
+                if (endpoint.AddressFamily == AddressFamily.InterNetworkV6)
+                {
+                    tcpListener.Server.DualMode = true;
+                }
+
+                tcpListener.Start();
+            }
+            catch
+            {
+                tcpListener.Stop();
+                throw;
+            }
 
             var endpointEventArgs = new EndpointEventArgs(endpointDefinition, tcpListener.LocalEndpoint);
             OnEndpointStarted(endpointEventArgs);
