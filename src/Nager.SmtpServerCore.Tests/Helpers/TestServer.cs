@@ -1,5 +1,6 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.Net;
+using Nager.SmtpServerCore.Protocol;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -28,6 +29,7 @@ namespace Nager.SmtpServerCore.Tests.Helpers
             listenerFactory.EndpointStarted += (_, args) => _ports.Add(((IPEndPoint)args.LocalEndPoint).Port);
 
             Server = new SmtpServer(options, new ListenerFactoryOverride(serviceProvider, listenerFactory));
+            Server.SessionCreated += (_, args) => args.Context.ResponseException += (_, e) => ResponseExceptions.Enqueue(e.Exception);
             Server.SessionCompleted += (_, _) => Interlocked.Increment(ref _endedSessions);
             Server.SessionCancelled += (_, _) => Interlocked.Increment(ref _endedSessions);
             Server.SessionFaulted += (_, args) =>
@@ -83,6 +85,9 @@ namespace Nager.SmtpServerCore.Tests.Helpers
 
         /// <summary>The exceptions of the sessions that faulted.</summary>
         public ConcurrentQueue<Exception> Faults { get; } = new ConcurrentQueue<Exception>();
+
+        /// <summary>The error replies that have been reported through <see cref="ISessionContext.ResponseException"/>.</summary>
+        public ConcurrentQueue<SmtpResponseException> ResponseExceptions { get; } = new ConcurrentQueue<SmtpResponseException>();
 
         /// <summary>The number of sessions that completed, have been cancelled or faulted.</summary>
         public int EndedSessions => Volatile.Read(ref _endedSessions);

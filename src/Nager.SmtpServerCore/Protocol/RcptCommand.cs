@@ -36,27 +36,36 @@ namespace Nager.SmtpServerCore.Protocol
         /// if the current state is to be maintained.</returns>
         internal override async Task<bool> ExecuteAsync(SmtpSessionContext context, CancellationToken cancellationToken)
         {
-            using var container = context.ServiceProvider.GetService<IMailboxFilterFactory, IMailboxFilter>(context, MailboxFilter.Default);
-
             if (context.Transaction.To.Count >= context.ServerOptions.MaxRcptToCount)
             {
                 await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.InsufficientStorage, "Too many recipients"), cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
-            switch (await container.Instance.CanDeliverToAsync(context, Address, context.Transaction.From, cancellationToken).ConfigureAwait(false))
-            {
-                case true:
-                    context.Transaction.To.Add(Address);
-                    await context.Pipe.Output.WriteReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
-                    return true;
+            bool accepted;
 
-                case false:
-                    await context.Pipe.Output.WriteReplyAsync(SmtpResponse.MailboxUnavailable, cancellationToken).ConfigureAwait(false);
-                    return false;
+            try
+            {
+                using var container = context.ServiceProvider.GetService<IMailboxFilterFactory, IMailboxFilter>(context, MailboxFilter.Default);
+
+                accepted = await container.Instance.CanDeliverToAsync(context, Address, context.Transaction.From, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is OperationCanceledException == false && exception is SmtpResponseException == false)
+            {
+                // the mailbox filter failed, the client can try again later and the application is told why
+                throw new SmtpResponseException(SmtpResponse.LocalError, exception);
             }
 
-            throw new NotSupportedException("The Acceptance state is not supported.");
+            if (accepted == false)
+            {
+                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.MailboxUnavailable, cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+
+            context.Transaction.To.Add(Address);
+            await context.Pipe.Output.WriteReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
+
+            return true;
         }
 
         /// <summary>

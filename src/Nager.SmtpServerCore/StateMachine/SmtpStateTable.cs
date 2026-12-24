@@ -51,7 +51,7 @@ namespace Nager.SmtpServerCore.StateMachine
                 { RsetCommand.Command, WaitingForMailSecureWhenSecure },
                 { QuitCommand.Command },
                 { RcptCommand.Command },
-                { DataCommand.Command, SmtpStateId.WaitingForMail },
+                { DataCommand.Command, WaitingForMailSecureWhenSecure },
             }
         };
 

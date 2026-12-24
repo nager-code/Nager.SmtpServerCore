@@ -64,21 +64,30 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
-            using var container = context.ServiceProvider.GetService<IMailboxFilterFactory, IMailboxFilter>(context, MailboxFilter.Default);
+            bool accepted;
 
-            switch (await container.Instance.CanAcceptFromAsync(context, Address, (int)Math.Min(size, int.MaxValue), cancellationToken).ConfigureAwait(false))
+            try
             {
-                case true:
-                    context.Transaction.From = Address;
-                    await context.Pipe.Output.WriteReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
-                    return true;
+                using var container = context.ServiceProvider.GetService<IMailboxFilterFactory, IMailboxFilter>(context, MailboxFilter.Default);
 
-                case false:
-                    await context.Pipe.Output.WriteReplyAsync(SmtpResponse.MailboxUnavailable, cancellationToken).ConfigureAwait(false);
-                    return false;
+                accepted = await container.Instance.CanAcceptFromAsync(context, Address, (int)Math.Min(size, int.MaxValue), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is OperationCanceledException == false && exception is SmtpResponseException == false)
+            {
+                // the mailbox filter failed, the client can try again later and the application is told why
+                throw new SmtpResponseException(SmtpResponse.LocalError, exception);
             }
 
-            throw new SmtpResponseException(SmtpResponse.TransactionFailed);
+            if (accepted == false)
+            {
+                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.MailboxUnavailable, cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+
+            context.Transaction.From = Address;
+            await context.Pipe.Output.WriteReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
+
+            return true;
         }
 
         /// <summary>

@@ -86,6 +86,11 @@
         public static readonly SmtpResponse LineTooLong = new SmtpResponse(SmtpReplyCode.CommandUnrecognized, "line too long");
 
         /// <summary>
+        /// 451 LocalError, the command could not be processed because a service of the application failed.
+        /// </summary>
+        internal static readonly SmtpResponse LocalError = new SmtpResponse(SmtpReplyCode.Aborted, "local error in processing");
+
+        /// <summary>
         /// Constructor.
         /// </summary>
         /// <param name="replyCode">The reply code.</param>

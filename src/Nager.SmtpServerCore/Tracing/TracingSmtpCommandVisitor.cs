@@ -33,7 +33,8 @@ namespace Nager.SmtpServerCore.Tracing
         /// <param name="command">The command that is being visited.</param>
         protected override void Visit(AuthCommand command)
         {
-            _output.WriteLine("AUTH: Method={0}, Parameter={1}", command.Method, command.Parameter);
+            // the parameter contains the credentials of the user, it must not end up in a log
+            _output.WriteLine("AUTH: Method={0}", command.Method);
         }
 
         /// <summary>

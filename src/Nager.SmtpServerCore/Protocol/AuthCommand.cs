@@ -2,9 +2,8 @@
 using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
 using System;
-using System.IO.Pipelines;
+using System.Buffers;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -20,8 +19,8 @@ namespace Nager.SmtpServerCore.Protocol
         /// </summary>
         public const string Command = "AUTH";
 
-        string _user;
-        string _password;
+        static readonly SmtpResponse InvalidAuthenticationData = new SmtpResponse(SmtpReplyCode.SyntaxError, "the authentication data is not valid");
+        static readonly SmtpResponse TemporaryAuthenticationFailure = new SmtpResponse(SmtpReplyCode.ClientNotPermitted, "temporary authentication failure");
 
         /// <summary>
         /// Constructor.
@@ -51,155 +50,200 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
-            switch (Method)
-            {
-                case AuthenticationMethod.Plain:
-                    if (await TryPlainAsync(context, cancellationToken).ConfigureAwait(false) == false)
-                    {
-                        await context.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationFailed, cancellationToken).ConfigureAwait(false);
-                        return false;
-                    }
-                    break;
+            var credentials = Method == AuthenticationMethod.Login
+                ? await ReadLoginCredentialsAsync(context, cancellationToken).ConfigureAwait(false)
+                : await ReadPlainCredentialsAsync(context, cancellationToken).ConfigureAwait(false);
 
-                case AuthenticationMethod.Login:
-                    if (await TryLoginAsync(context, cancellationToken).ConfigureAwait(false) == false)
-                    {
-                        await context.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationFailed, cancellationToken).ConfigureAwait(false);
-                        return false;
-                    }
-                    break;
+            if (credentials == null)
+            {
+                await context.Pipe.Output.WriteReplyAsync(InvalidAuthenticationData, cancellationToken).ConfigureAwait(false);
+                return false;
             }
 
-            using (var container = context.ServiceProvider.GetService<IUserAuthenticatorFactory, IUserAuthenticator>(context, UserAuthenticator.Default))
+            var (user, password) = credentials.Value;
+
+            if (await AuthenticateAsync(context, user, password, cancellationToken).ConfigureAwait(false) == false)
             {
-                if (await container.Instance.AuthenticateAsync(context, _user, _password, cancellationToken).ConfigureAwait(false) == false)
+                var remaining = context.ServerOptions.MaxAuthenticationAttempts - ++context.AuthenticationAttempts;
+                var response = new SmtpResponse(SmtpReplyCode.AuthenticationFailed, $"authentication failed, {remaining} attempt(s) remaining.");
+
+                await context.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
+
+                if (remaining <= 0)
                 {
-                    var remaining = context.ServerOptions.MaxAuthenticationAttempts - ++context.AuthenticationAttempts;
-                    var response = new SmtpResponse(SmtpReplyCode.AuthenticationFailed, $"authentication failed, {remaining} attempt(s) remaining.");
-
-                    await context.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
-
-                    if (remaining <= 0)
-                    {
-                        throw new SmtpResponseException(SmtpResponse.ServiceClosingTransmissionChannel, true);
-                    }
-
-                    return false;
+                    throw new SmtpResponseException(SmtpResponse.ServiceClosingTransmissionChannel, true);
                 }
+
+                return false;
             }
 
             await context.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationSuccessful, cancellationToken).ConfigureAwait(false);
 
-            context.Authentication = new AuthenticationContext(_user);
+            context.Authentication = new AuthenticationContext(user);
             context.RaiseSessionAuthenticated();
 
             return true;
         }
 
         /// <summary>
-        /// Attempt a PLAIN login sequence.
+        /// Checks the credentials with the user authenticator of the application.
+        /// </summary>
+        /// <param name="context">The execution context to operate on.</param>
+        /// <param name="user">The name of the user.</param>
+        /// <param name="password">The password of the user.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>true if the credentials are valid, false if not.</returns>
+        static async Task<bool> AuthenticateAsync(SmtpSessionContext context, string user, string password, CancellationToken cancellationToken)
+        {
+            try
+            {
+                using var container = context.ServiceProvider.GetService<IUserAuthenticatorFactory, IUserAuthenticator>(context, UserAuthenticator.Default);
+
+                return await container.Instance.AuthenticateAsync(context, user, password, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is OperationCanceledException == false && exception is SmtpResponseException == false)
+            {
+                // the credentials could not be checked (e.g. the user directory is not available),
+                // that is not the fault of the client and does not count as a failed attempt
+                throw new SmtpResponseException(TemporaryAuthenticationFailure, exception);
+            }
+        }
+
+        /// <summary>
+        /// Reads the credentials of the PLAIN mechanism (RFC 4616): [authzid] NUL authcid NUL passwd
         /// </summary>
         /// <param name="context">The execution context to operate on.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>true if the PLAIN login sequence worked, false if not.</returns>
-        async Task<bool> TryPlainAsync(ISessionContext context, CancellationToken cancellationToken)
+        /// <returns>The credentials, null if the client did not send valid credentials.</returns>
+        async Task<(string User, string Password)?> ReadPlainCredentialsAsync(ISessionContext context, CancellationToken cancellationToken)
         {
             var authentication = Parameter;
 
             if (string.IsNullOrWhiteSpace(authentication))
             {
-                await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ContinueWithAuth, " "), cancellationToken).ConfigureAwait(false);
-
-                authentication = await context.Pipe.Input.ReadLineAsync(Encoding.ASCII, context.ServerOptions.MaxMessageSizeOptions, context.ServerOptions.MaxLineLength, cancellationToken).ConfigureAwait(false);
+                authentication = await ChallengeAsync(context, " ", cancellationToken).ConfigureAwait(false);
             }
 
-            if (TryExtractFromBase64(authentication) == false)
+            if (TryDecodeBase64(authentication, out var message) == false)
             {
-                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationFailed, cancellationToken).ConfigureAwait(false);
-                return false;
+                return null;
             }
 
-            return true;
+            var parts = message.Split('\0');
+
+            if (parts.Length != 3)
+            {
+                return null;
+            }
+
+            // the user authenticator is not told on whose behalf the user wants to act,
+            // the login is only accepted when the user acts for themselves
+            if (parts[0].Length > 0 && parts[0] != parts[1])
+            {
+                return null;
+            }
+
+            return (parts[1], parts[2]);
         }
 
         /// <summary>
-        /// Attempt to extract the user name and password combination from a single line base64 encoded string.
-        /// </summary>
-        /// <param name="base64">The base64 encoded string to extract the user name and password from.</param>
-        /// <returns>true if the user name and password were extracted from the base64 encoded string, false if not.</returns>
-        bool TryExtractFromBase64(string base64)
-        {
-            var match = Regex.Match(DecodeBase64(base64), "\x0000(?<user>.*)\x0000(?<password>.*)");
-
-            if (match.Success == false)
-            {
-                return false;
-            }
-
-            _user = match.Groups["user"].Value;
-            _password = match.Groups["password"].Value;
-
-            return true;
-        }
-
-        /// <summary>
-        /// Attempt a LOGIN login sequence.
+        /// Reads the credentials of the LOGIN mechanism.
         /// </summary>
         /// <param name="context">The execution context to operate on.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>true if the LOGIN login sequence worked, false if not.</returns>
-        async Task<bool> TryLoginAsync(ISessionContext context, CancellationToken cancellationToken)
+        /// <returns>The credentials, null if the client did not send valid credentials.</returns>
+        async Task<(string User, string Password)?> ReadLoginCredentialsAsync(ISessionContext context, CancellationToken cancellationToken)
         {
-            if (string.IsNullOrWhiteSpace(Parameter) == false)
-            {
-                _user = DecodeBase64(Parameter);
-            }
-            else
+            var encodedUser = Parameter;
+
+            if (string.IsNullOrWhiteSpace(encodedUser))
             {
                 //Username = VXNlcm5hbWU6 (base64)
-                await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ContinueWithAuth, "VXNlcm5hbWU6"), cancellationToken).ConfigureAwait(false);
+                encodedUser = await ChallengeAsync(context, "VXNlcm5hbWU6", cancellationToken).ConfigureAwait(false);
+            }
 
-                _user = await ReadBase64EncodedLineAsync(context.Pipe.Input, context.ServerOptions, cancellationToken).ConfigureAwait(false);
+            if (TryDecodeBase64(encodedUser, out var user) == false)
+            {
+                return null;
             }
 
             //Password = UGFzc3dvcmQ6 (base64)
-            await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ContinueWithAuth, "UGFzc3dvcmQ6"), cancellationToken).ConfigureAwait(false);
+            var encodedPassword = await ChallengeAsync(context, "UGFzc3dvcmQ6", cancellationToken).ConfigureAwait(false);
 
-            _password = await ReadBase64EncodedLineAsync(context.Pipe.Input, context.ServerOptions, cancellationToken).ConfigureAwait(false);
+            if (TryDecodeBase64(encodedPassword, out var password) == false)
+            {
+                return null;
+            }
 
-            return true;
+            return (user, password);
         }
 
         /// <summary>
-        /// Read a Base64 encoded line.
+        /// Sends a challenge to the client and reads its response.
         /// </summary>
-        /// <param name="reader">The pipe to read from.</param>
-        /// <param name="serverOptions">The server options that define the size limits.</param>
+        /// <param name="context">The execution context to operate on.</param>
+        /// <param name="challenge">The challenge to send.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>The decoded Base64 string.</returns>
-        static async Task<string> ReadBase64EncodedLineAsync(PipeReader reader, ISmtpServerOptions serverOptions, CancellationToken cancellationToken)
+        /// <returns>The line that the client sent, null if the connection has been closed.</returns>
+        static async Task<string> ChallengeAsync(ISessionContext context, string challenge, CancellationToken cancellationToken)
         {
-            var text = await reader.ReadLineAsync(serverOptions.MaxMessageSizeOptions, serverOptions.MaxLineLength, cancellationToken).ConfigureAwait(false);
+            await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ContinueWithAuth, challenge), cancellationToken).ConfigureAwait(false);
 
-            return text == null ? string.Empty : DecodeBase64(text);
+            // the client has as much time for its response as for a command
+            using var timeout = new CancellationTokenSource(context.ServerOptions.CommandWaitTimeout);
+            using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
+
+            try
+            {
+                string line = null;
+
+                await context.Pipe.Input.ReadLineAsync(
+                    buffer =>
+                    {
+                        line = Encoding.ASCII.GetString(buffer.ToArray());
+
+                        return Task.CompletedTask;
+                    },
+                    context.ServerOptions.MaxMessageSizeOptions,
+                    context.ServerOptions.MaxLineLength,
+                    cancellationTokenSource.Token).ConfigureAwait(false);
+
+                return line;
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested && cancellationToken.IsCancellationRequested == false)
+            {
+                throw new SmtpResponseException(new SmtpResponse(SmtpReplyCode.ServiceClosingTransmissionChannel, "Timeout while waiting for input."), true);
+            }
         }
 
-        static string DecodeBase64(string parameter)
+        /// <summary>
+        /// Decodes a Base64 encoded value that the client sent.
+        /// </summary>
+        /// <param name="base64">The Base64 encoded value, an empty string stands for an empty value.</param>
+        /// <param name="value">The decoded value.</param>
+        /// <returns>true if the value could be decoded, false if it is not valid Base64, e.g. the * that a client sends to cancel the authentication.</returns>
+        static bool TryDecodeBase64(string base64, out string value)
         {
-            if (string.IsNullOrEmpty(parameter)) return string.Empty;
+            value = string.Empty;
 
-            // Allocate memory on the stack for performance
-            // Max size required is approximately 3/4 the length of the Base64 string
-            Span<byte> buffer = stackalloc byte[parameter.Length];
-
-            if (Convert.TryFromBase64String(parameter, buffer, out int bytesWritten))
+            if (base64 == null)
             {
-                // Success: Only decode the portion that was actually written
-                return Encoding.UTF8.GetString(buffer.Slice(0, bytesWritten));
+                return false;
             }
 
-            // Handle the failure gracefully without an exception
-            return string.Empty;
+            base64 = base64.Trim();
+
+            // the decoded value is never longer than its Base64 encoding, a long line must not exhaust the stack
+            Span<byte> buffer = base64.Length <= 1024 ? stackalloc byte[base64.Length] : new byte[base64.Length];
+
+            if (Convert.TryFromBase64String(base64, buffer, out var bytesWritten) == false)
+            {
+                return false;
+            }
+
+            value = Encoding.UTF8.GetString(buffer.Slice(0, bytesWritten));
+
+            return true;
         }
 
         /// <summary>
