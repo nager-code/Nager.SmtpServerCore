@@ -88,5 +88,36 @@ namespace Nager.SmtpServerCore.Tests
             Assert.StartsWith("235 ", reply);
             Assert.Equal(("user", "password"), Assert.Single(authenticator.Logins));
         }
+
+        [Fact]
+        public void Defaults_DoNotContainAUserAuthenticator()
+        {
+            var serviceProvider = new ServiceProvider();
+
+            serviceProvider.AddDefaults();
+
+            // the default authenticator accepts every password
+            Assert.Null(serviceProvider.GetService(typeof(IUserAuthenticator)));
+            Assert.Null(serviceProvider.GetService(typeof(IUserAuthenticatorFactory)));
+            Assert.NotNull(serviceProvider.GetService(typeof(IMailboxFilter)));
+            Assert.NotNull(serviceProvider.GetService(typeof(IMessageStore)));
+        }
+
+        [Fact]
+        public async Task Defaults_DoNotLetEverybodyPassAnEndpointThatRequiresAuthentication()
+        {
+            await using var server = TestServer.Start(
+                endpoint => endpoint.AllowUnsecureAuthentication().AuthenticationRequired(),
+                services => services.AddDefaults());
+            using var client = await server.ConnectAndReadGreetingAsync();
+
+            Assert.DoesNotContain("AUTH", await client.CommandAsync("EHLO client"));
+
+            // any password was answered with "235 go ahead"
+            var reply = await client.CommandAsync("AUTH PLAIN " + Convert.ToBase64String(Encoding.ASCII.GetBytes("\0anybody\0wrong password")));
+
+            Assert.StartsWith("502 ", reply);
+            Assert.StartsWith("530 ", await client.CommandAsync("MAIL FROM:<from@example.com>"));
+        }
     }
 }

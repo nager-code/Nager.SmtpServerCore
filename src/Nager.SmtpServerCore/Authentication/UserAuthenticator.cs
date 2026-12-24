@@ -9,7 +9,8 @@ namespace Nager.SmtpServerCore.Authentication
     public abstract class UserAuthenticator : IUserAuthenticator
     {
         /// <summary>
-        /// Default User Authenticator
+        /// A user authenticator that accepts every user with every password.
+        /// Only use it for tests: together with <see cref="EndpointDefinitionBuilder.AuthenticationRequired"/> everybody can send messages.
         /// </summary>
         public static readonly IUserAuthenticator Default = new DefaultUserAuthenticator();
 

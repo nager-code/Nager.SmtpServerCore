@@ -12,21 +12,22 @@ namespace Nager.SmtpServerCore.Authentication
         readonly Func<ISessionContext, string, string, bool> _delegate;
 
         /// <summary>
-        /// Constructor.
+        /// Constructor for an authenticator that accepts every user with every password.
+        /// The delegate is called with the user and the password but it cannot reject them, use one of the other constructors to verify the credentials.
         /// </summary>
-        /// <param name="delegate">THe delegate to execute for the authentication.</param>
+        /// <param name="delegate">The delegate to execute for every login, e.g. to log the name of the user.</param>
         public DelegatingUserAuthenticator(Action<string, string> @delegate) : this(Wrap(@delegate)) { }
 
         /// <summary>
         /// Constructor.
         /// </summary>
-        /// <param name="delegate">THe delegate to execute for the authentication.</param>
+        /// <param name="delegate">The delegate to execute for the authentication, it returns true if the user and the password are valid.</param>
         public DelegatingUserAuthenticator(Func<string, string, bool> @delegate) : this(Wrap(@delegate)) { }
 
         /// <summary>
         /// Constructor.
         /// </summary>
-        /// <param name="delegate">THe delegate to execute for the authentication.</param>
+        /// <param name="delegate">The delegate to execute for the authentication, it returns true if the user and the password are valid.</param>
         public DelegatingUserAuthenticator(Func<ISessionContext, string, string, bool> @delegate)
         {
             _delegate = @delegate;

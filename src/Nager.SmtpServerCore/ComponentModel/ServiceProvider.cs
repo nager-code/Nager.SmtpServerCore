@@ -33,11 +33,14 @@ namespace Nager.SmtpServerCore.ComponentModel
         }
 
         /// <summary>
-        /// Add Defaults for UserAuthenticator, MailboxFilter and MessageStore
+        /// Add Defaults for MailboxFilter and MessageStore: every sender and recipient is accepted, the messages are discarded.
         /// </summary>
+        /// <remarks>
+        /// No user authenticator is added, the server does not offer AUTH until the application adds its own.
+        /// <see cref="UserAuthenticator.Default"/> accepts every user with every password and must be added explicitly when that is wanted, e.g. in a test.
+        /// </remarks>
         public void AddDefaults()
         {
-            Add(UserAuthenticator.Default);
             Add(MailboxFilter.Default);
             Add(MessageStore.Default);
         }
