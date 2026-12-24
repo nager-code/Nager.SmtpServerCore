@@ -16,10 +16,7 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// The SSL protocols that are supported by default: TLS 1.2 and TLS 1.3.
         /// </summary>
-        public const SslProtocols DefaultSupportedSslProtocols = SslProtocols.Tls12 | Tls13;
-
-        // .NET Standard 2.1 does not define SslProtocols.Tls13, the runtimes that implement it know the value
-        const SslProtocols Tls13 = (SslProtocols)12288;
+        public const SslProtocols DefaultSupportedSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
 
         /// <summary>
         /// Build the endpoint definition.
