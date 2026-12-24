@@ -1,4 +1,5 @@
-﻿using Nager.SmtpServerCore.IO;
+﻿using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -35,6 +36,10 @@ namespace Nager.SmtpServerCore.Protocol
             var protocols = context.EndpointDefinition.SupportedSslProtocols;
 
             await context.Pipe.UpgradeAsync(certificate, protocols, cancellationToken).ConfigureAwait(false);
+
+            // nothing that has been negotiated over the unprotected connection is trusted any longer (RFC 3207 section 4.2),
+            // somebody between the client and the server could have sent it
+            context.Authentication = AuthenticationContext.Unauthenticated;
 
             return true;
         }
