@@ -6,6 +6,7 @@ using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Storage;
+using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
 using System;
 using System.Diagnostics;
@@ -596,7 +597,7 @@ namespace Nager.SmtpServerCore.Tests
         /// <param name="endpointConfiguration">The configuration to apply to the endpoint.</param>
         /// <param name="serviceConfiguration">The configuration to apply to the services.</param>
         /// <returns>A disposable instance which will close and release the server instance.</returns>
-        SmtpServerDisposable CreateServer(Action<EndpointDefinitionBuilder> endpointConfiguration, Action<ServiceProvider> serviceConfiguration)
+        SmtpServerDisposable CreateServer(Action<EndpointDefinitionBuilder> endpointConfiguration, Action<TestServices> serviceConfiguration)
         {
             return CreateServer(server => { }, endpointConfiguration, serviceConfiguration);
         }
@@ -606,7 +607,7 @@ namespace Nager.SmtpServerCore.Tests
         /// </summary>
         /// <param name="serviceConfiguration">The configuration to apply to the services.</param>
         /// <returns>A disposable instance which will close and release the server instance.</returns>
-        SmtpServerDisposable CreateServer(Action<ServiceProvider> serviceConfiguration)
+        SmtpServerDisposable CreateServer(Action<TestServices> serviceConfiguration)
         {
             return CreateServer(server => { }, endpoint => { }, serviceConfiguration);
         }
@@ -621,7 +622,7 @@ namespace Nager.SmtpServerCore.Tests
         SmtpServerDisposable CreateServer(
             Action<SmtpServerOptionsBuilder> serverConfiguration,
             Action<EndpointDefinitionBuilder> endpointConfiguration,
-            Action<ServiceProvider> serviceConfiguration)
+            Action<TestServices> serviceConfiguration)
         {
             var options = new SmtpServerOptionsBuilder()
                 .ServerName("localhost")
@@ -634,7 +635,7 @@ namespace Nager.SmtpServerCore.Tests
 
             serverConfiguration(options);
 
-            var serviceProvider = new ServiceProvider();
+            var serviceProvider = new TestServices();
             serviceProvider.Add(MessageStore);
             serviceConfiguration?.Invoke(serviceProvider);
 

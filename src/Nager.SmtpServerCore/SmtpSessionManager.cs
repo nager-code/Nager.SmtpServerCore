@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Nager.SmtpServerCore.ComponentModel;
+using System;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
@@ -8,15 +9,15 @@ namespace Nager.SmtpServerCore
 {
     internal sealed class SmtpSessionManager : IDisposable
     {
-        readonly SmtpServer _smtpServer;
+        readonly ISmtpSessionEvents _events;
         readonly ConcurrentDictionary<Guid, SmtpSessionHandle> _sessions = new ConcurrentDictionary<Guid, SmtpSessionHandle>();
         readonly SemaphoreSlim _sessionLimitSemaphore;
         bool _disposed;
 
-        internal SmtpSessionManager(SmtpServer smtpServer, int maxConcurrentSessions)
+        internal SmtpSessionManager(ISmtpSessionEvents events, int maxConcurrentSessions)
         {
             _sessionLimitSemaphore = new SemaphoreSlim(maxConcurrentSessions);
-            _smtpServer = smtpServer;
+            _events = events;
         }
 
         /// <inheritdoc/>
@@ -63,15 +64,15 @@ namespace Nager.SmtpServerCore
                 // The token is not passed to Task.Run: every session raises SessionCreated, also one that is cancelled right away.
                 await Task.Run(() => RunSessionAsync(handle, linkedTokenSource.Token), CancellationToken.None).ConfigureAwait(false);
 
-                _smtpServer.OnSessionCompleted(new SessionEventArgs(handle.SessionContext));
+                _events.SessionCompleted(new SessionEventArgs(handle.SessionContext));
             }
             catch (OperationCanceledException)
             {
-                _smtpServer.OnSessionCancelled(new SessionEventArgs(handle.SessionContext));
+                _events.SessionCancelled(new SessionEventArgs(handle.SessionContext));
             }
             catch (Exception ex)
             {
-                _smtpServer.OnSessionFaulted(new SessionFaultedEventArgs(handle.SessionContext, ex));
+                _events.SessionFaulted(new SessionFaultedEventArgs(handle.SessionContext, ex));
             }
             finally
             {
@@ -92,6 +93,15 @@ namespace Nager.SmtpServerCore
                 {
                 }
 
+                try
+                {
+                    // the services that have been created for this session are released with it
+                    await handle.SessionContext.DisposeServicesAsync().ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                }
+
                 if (sessionSlotAcquired)
                 {
                     _sessionLimitSemaphore.Release();
@@ -101,7 +111,7 @@ namespace Nager.SmtpServerCore
 
         async Task RunSessionAsync(SmtpSessionHandle handle, CancellationToken cancellationToken)
         {
-            _smtpServer.OnSessionCreated(new SessionEventArgs(handle.SessionContext));
+            _events.SessionCreated(new SessionEventArgs(handle.SessionContext));
 
             await UpgradeAsync(handle, cancellationToken).ConfigureAwait(false);
 

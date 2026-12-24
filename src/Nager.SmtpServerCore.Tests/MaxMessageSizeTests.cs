@@ -2,6 +2,7 @@
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Protocol;
+using Nager.SmtpServerCore.Tests.Helpers;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
@@ -152,7 +153,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             var output = new MemoryStream();
 
-            var context = new SmtpSessionContext(new ServiceProvider(), options, new EndpointDefinitionBuilder().Build())
+            var context = new SmtpSessionContext(new TestServices(), options, new EndpointDefinitionBuilder().Build())
             {
                 Pipe = new SecurableDuplexPipe(output, () => { })
             };

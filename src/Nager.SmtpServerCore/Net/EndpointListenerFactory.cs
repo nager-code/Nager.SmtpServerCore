@@ -10,11 +10,6 @@ namespace Nager.SmtpServerCore.Net
     public class EndpointListenerFactory : IEndpointListenerFactory
     {
         /// <summary>
-        /// Default Endpoint Listener Factory
-        /// </summary>
-        internal static readonly IEndpointListenerFactory Default = new EndpointListenerFactory();
-
-        /// <summary>
         /// Raised when an endpoint has been started.
         /// </summary>
         public event EventHandler<EndpointEventArgs>? EndpointStarted;

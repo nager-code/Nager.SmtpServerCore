@@ -1,6 +1,7 @@
 ﻿using Nager.SmtpServerCore;
 using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.Tracing;
+using Nager.SmtpServerCore.Storage;
 using System;
 using System.Threading;
 
@@ -18,7 +19,7 @@ namespace SampleApp.Examples
                 .CommandWaitTimeout(TimeSpan.FromSeconds(100))
                 .Build();
 
-            var server = new Nager.SmtpServerCore.SmtpServer(options, ServiceProvider.Default);
+            var server = new Nager.SmtpServerCore.SmtpServer(options, new SmtpServerServices { MessageStore = MessageStore.Null });
             server.SessionCreated += OnSessionCreated;
 
             var serverTask = server.StartAsync(cancellationTokenSource.Token);

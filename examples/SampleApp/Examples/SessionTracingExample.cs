@@ -2,6 +2,7 @@
 using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Tracing;
+using Nager.SmtpServerCore.Storage;
 using System;
 using System.Text;
 using System.Threading;
@@ -21,7 +22,7 @@ namespace SampleApp.Examples
                 .Port(9025)
                 .Build();
 
-            var server = new Nager.SmtpServerCore.SmtpServer(options, ServiceProvider.Default);
+            var server = new Nager.SmtpServerCore.SmtpServer(options, new SmtpServerServices { MessageStore = MessageStore.Null });
             
             server.SessionCreated += OnSessionCreated;
             server.SessionCompleted += OnSessionCompleted;

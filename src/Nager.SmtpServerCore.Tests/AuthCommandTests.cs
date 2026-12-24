@@ -1,6 +1,7 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Protocol;
+using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
 using System.IO;
 using System.Threading;
@@ -22,7 +23,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             var memoryStream = new MemoryStream();
 
-            var serviceProvider = new ServiceProvider();
+            var serviceProvider = new TestServices();
             serviceProvider.Add(new MockUserAuthenticator(username: "test", password: "1234"));
             var smtpServerOptions = new SmtpServerOptionsBuilder().Build();
             var endpointDefinitions = new EndpointDefinitionBuilder().Build();
@@ -39,7 +40,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             var memoryStream = new MemoryStream();
 
-            var serviceProvider = new ServiceProvider();
+            var serviceProvider = new TestServices();
             var smtpServerOptions = new SmtpServerOptionsBuilder().Build();
             var endpointDefinitions = new EndpointDefinitionBuilder().Build();
 

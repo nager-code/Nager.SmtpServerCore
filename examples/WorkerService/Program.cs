@@ -21,16 +21,9 @@ namespace WorkerService
                     {
                         services.AddTransient<IMessageStore, ConsoleMessageStore>();
 
-                        services.AddSingleton(
-                            provider =>
-                            {
-                                var options = new SmtpServerOptionsBuilder()
-                                    .ServerName("SMTP Server")
-                                    .Port(9025)
-                                    .Build();
-
-                                return new Nager.SmtpServerCore.SmtpServer(options, provider.GetRequiredService<IServiceProvider>());
-                            });
+                        services.AddSmtpServer(options => options
+                            .ServerName("SMTP Server")
+                            .Port(9025));
 
                         services.AddHostedService<Worker>();
                     });

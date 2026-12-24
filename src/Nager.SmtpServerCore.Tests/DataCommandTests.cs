@@ -3,6 +3,7 @@ using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Storage;
+using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
 using System;
 using System.Collections.Generic;
@@ -27,7 +28,7 @@ namespace Nager.SmtpServerCore.Tests
         [Fact]
         public async Task AcceptedMessage_RepliesWith250()
         {
-            var smtp = SmtpTestSession.Create(Message + EndOfData, MessageStore.Default);
+            var smtp = SmtpTestSession.Create(Message + EndOfData, MessageStore.Null);
 
             var successful = await smtp.ExecuteDataCommandAsync();
 
@@ -66,7 +67,7 @@ namespace Nager.SmtpServerCore.Tests
             var oversizedMessage = "Subject: test\r\n\r\n" + new string('A', 500) + "\r\n";
             var smtp = SmtpTestSession.Create(
                 oversizedMessage + EndOfData,
-                MessageStore.Default,
+                MessageStore.Null,
                 options => options.MaxMessageSize(50, MaxMessageSizeHandling.Strict));
 
             var exception = await Record.ExceptionAsync(smtp.ExecuteDataCommandAsync);
@@ -250,7 +251,7 @@ namespace Nager.SmtpServerCore.Tests
             {
                 var client = new MockClientStream(clientInput);
 
-                var serviceProvider = new ServiceProvider();
+                var serviceProvider = new TestServices();
                 serviceProvider.Add(messageStore);
 
                 var options = new SmtpServerOptionsBuilder().ServerName("localhost");

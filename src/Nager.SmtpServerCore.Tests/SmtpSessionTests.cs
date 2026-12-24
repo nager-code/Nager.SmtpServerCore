@@ -1,5 +1,6 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
+using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
 using System;
 using System.Linq;
@@ -21,7 +22,7 @@ namespace Nager.SmtpServerCore.Tests
 
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").MaxRetryCount(maxRetryCount).Build();
 
-            var context = new SmtpSessionContext(new ServiceProvider(), options, new EndpointDefinitionBuilder().Build())
+            var context = new SmtpSessionContext(new TestServices(), options, new EndpointDefinitionBuilder().Build())
             {
                 Pipe = new SecurableDuplexPipe(client, () => { })
             };
@@ -71,7 +72,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             var client = new MockClientStream("QUIT\r\n");
             var options = new SmtpServerOptionsBuilder().ServerName("mail.example.com").Build();
-            var context = new SmtpSessionContext(new ServiceProvider(), options, new EndpointDefinitionBuilder().Build())
+            var context = new SmtpSessionContext(new TestServices(), options, new EndpointDefinitionBuilder().Build())
             {
                 Pipe = new SecurableDuplexPipe(client, () => { })
             };

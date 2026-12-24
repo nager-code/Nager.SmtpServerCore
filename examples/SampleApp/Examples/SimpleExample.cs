@@ -16,10 +16,12 @@ namespace SampleApp.Examples
                 .Port(9025)
                 .Build();
 
-            var serviceProvider = new ServiceProvider();
-            serviceProvider.Add(new SampleMessageStore(Console.Out));
-            
-            var server = new SmtpServer(options, serviceProvider);
+            var services = new SmtpServerServices
+            {
+                MessageStore = new SampleMessageStore(Console.Out)
+            };
+
+            var server = new SmtpServer(options, services);
             var serverTask = server.StartAsync(cancellationTokenSource.Token);
 
             SampleMailClient.Send(); 

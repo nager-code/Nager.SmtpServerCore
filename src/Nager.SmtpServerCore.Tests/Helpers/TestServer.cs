@@ -1,4 +1,5 @@
-﻿using Nager.SmtpServerCore.ComponentModel;
+﻿using Microsoft.Extensions.DependencyInjection;
+using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Protocol;
 using System;
@@ -9,6 +10,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
+using Xunit;
 
 namespace Nager.SmtpServerCore.Tests.Helpers
 {
@@ -22,13 +24,13 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
         readonly List<int> _ports = new List<int>();
         int _endedSessions;
+        ServiceProvider? _serviceProvider;
 
-        TestServer(SmtpServerOptions options, IServiceProvider serviceProvider)
+        TestServer(SmtpServerOptions options, EndpointListenerFactory listenerFactory, Func<SmtpServer> createServer)
         {
-            var listenerFactory = serviceProvider.GetService(typeof(IEndpointListenerFactory)) as EndpointListenerFactory ?? new EndpointListenerFactory();
             listenerFactory.EndpointStarted += (_, args) => _ports.Add(((IPEndPoint)args.LocalEndPoint).Port);
 
-            Server = new SmtpServer(options, new ListenerFactoryOverride(serviceProvider, listenerFactory));
+            Server = createServer();
             Server.SessionCreated += (_, args) => args.Context.ResponseException += (_, e) => ResponseExceptions.Enqueue(e.Exception);
             Server.SessionCompleted += (_, _) => Interlocked.Increment(ref _endedSessions);
             Server.SessionCancelled += (_, _) => Interlocked.Increment(ref _endedSessions);
@@ -51,10 +53,10 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         /// </summary>
         public static TestServer Start(
             Action<EndpointDefinitionBuilder>? endpoint = null,
-            Action<ServiceProvider>? services = null,
+            Action<TestServices>? services = null,
             Action<SmtpServerOptionsBuilder>? options = null)
         {
-            var serviceProvider = new ServiceProvider();
+            var serviceProvider = new TestServices();
             services?.Invoke(serviceProvider);
 
             var optionsBuilder = new SmtpServerOptionsBuilder()
@@ -73,9 +75,30 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         /// <summary>
         /// Starts a server with the given options, the endpoints should use <see cref="LoopbackEndpoint"/>.
         /// </summary>
-        public static TestServer Start(SmtpServerOptions options, IServiceProvider serviceProvider)
+        public static TestServer Start(SmtpServerOptions options, TestServices services)
         {
-            return new TestServer(options, serviceProvider);
+            if (services.EndpointListenerFactory is EndpointListenerFactory == false)
+            {
+                services.Add(new EndpointListenerFactory());
+            }
+
+            return new TestServer(options, (EndpointListenerFactory)services.EndpointListenerFactory, () => new SmtpServer(options, services.Build()));
+        }
+
+        /// <summary>
+        /// Starts a server that takes its services from a dependency injection container.
+        /// </summary>
+        public static TestServer Start(SmtpServerOptions options, Action<IServiceCollection> configure)
+        {
+            var listenerFactory = new EndpointListenerFactory();
+
+            var services = new ServiceCollection();
+            services.AddSingleton<IEndpointListenerFactory>(listenerFactory);
+            configure(services);
+
+            var serviceProvider = services.BuildServiceProvider(validateScopes: true);
+
+            return new TestServer(options, listenerFactory, () => new SmtpServer(options, serviceProvider)) { _serviceProvider = serviceProvider };
         }
 
         public SmtpServer Server { get; }
@@ -119,6 +142,34 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         /// <summary>
         /// Stops the server.
         /// </summary>
+        /// <summary>
+        /// Waits until the condition is met, the server works on other threads than the test.
+        /// </summary>
+        public static async Task<bool> WaitUntilAsync(Func<bool> condition)
+        {
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+            while (condition() == false)
+            {
+                if (stopwatch.Elapsed > StopTimeout)
+                {
+                    return false;
+                }
+
+                await Task.Delay(10);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Waits until the given number of sessions have ended.
+        /// </summary>
+        public async Task WaitForEndedSessionsAsync(int count)
+        {
+            Assert.True(await WaitUntilAsync(() => EndedSessions >= count), $"{EndedSessions} of {count} sessions have ended");
+        }
+
         public async ValueTask DisposeAsync()
         {
             _cancellationTokenSource.Cancel();
@@ -126,26 +177,16 @@ namespace Nager.SmtpServerCore.Tests.Helpers
             await Task.WhenAny(Completion, Task.Delay(StopTimeout));
 
             Server.Dispose();
+
+            if (_serviceProvider != null)
+            {
+                await _serviceProvider.DisposeAsync();
+            }
         }
 
         /// <summary>
         /// Creates a self signed certificate for localhost.
         /// </summary>
         public static X509Certificate2 CreateCertificate() => SmtpServerTests.CreateSelfSignedCertificate("localhost");
-
-        sealed class ListenerFactoryOverride : IServiceProvider
-        {
-            readonly IServiceProvider _inner;
-            readonly IEndpointListenerFactory _listenerFactory;
-
-            public ListenerFactoryOverride(IServiceProvider inner, IEndpointListenerFactory listenerFactory)
-            {
-                _inner = inner;
-                _listenerFactory = listenerFactory;
-            }
-
-            public object? GetService(Type serviceType)
-                => serviceType == typeof(IEndpointListenerFactory) ? _listenerFactory : _inner.GetService(serviceType);
-        }
     }
 }

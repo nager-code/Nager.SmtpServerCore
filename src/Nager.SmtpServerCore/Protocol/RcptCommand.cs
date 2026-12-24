@@ -46,10 +46,8 @@ namespace Nager.SmtpServerCore.Protocol
 
             try
             {
-                using var container = context.ServiceProvider.GetService<IMailboxFilterFactory, IMailboxFilter>(context, MailboxFilter.Default);
-
                 // a recipient is only accepted after the sender, the state machine does not let RCPT pass before MAIL
-                accepted = await container.Instance.CanDeliverToAsync(context, Address, context.Transaction.From!, cancellationToken).ConfigureAwait(false);
+                accepted = await context.Services.MailboxFilter.CanDeliverToAsync(context, Address, context.Transaction.From!, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is OperationCanceledException == false && exception is SmtpResponseException == false)
             {

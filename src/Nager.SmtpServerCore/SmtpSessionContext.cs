@@ -1,12 +1,17 @@
-﻿using Nager.SmtpServerCore.IO;
+﻿using Nager.SmtpServerCore.ComponentModel;
+using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Protocol;
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Nager.SmtpServerCore
 {
     internal sealed class SmtpSessionContext : ISessionContext
     {
+        readonly ServiceSource _serviceSource;
+        SessionServices? _services;
+
         /// <inheritdoc />
         public Guid SessionId { get; private set; }
 
@@ -25,13 +30,24 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Constructor.
         /// </summary>
-        /// <param name="serviceProvider">The service provider instance.</param>
+        /// <param name="services">The services of the application.</param>
         /// <param name="options">The server options.</param>
         /// <param name="endpointDefinition">The endpoint definition.</param>
-        internal SmtpSessionContext(IServiceProvider serviceProvider, SmtpServerOptions options, EndpointDefinition endpointDefinition)
+        internal SmtpSessionContext(SmtpServerServices services, SmtpServerOptions options, EndpointDefinition endpointDefinition)
+            : this(ServiceSource.From(services), options, endpointDefinition)
+        {
+        }
+
+        /// <summary>
+        /// Constructor.
+        /// </summary>
+        /// <param name="serviceSource">The source of the services of the application.</param>
+        /// <param name="options">The server options.</param>
+        /// <param name="endpointDefinition">The endpoint definition.</param>
+        internal SmtpSessionContext(ServiceSource serviceSource, SmtpServerOptions options, EndpointDefinition endpointDefinition)
         {
             SessionId = Guid.NewGuid();
-            ServiceProvider = serviceProvider;
+            _serviceSource = serviceSource;
             ServerOptions = options;
             EndpointDefinition = endpointDefinition;
             Transaction = new SmtpMessageTransaction();
@@ -73,8 +89,27 @@ namespace Nager.SmtpServerCore
             SessionAuthenticated?.Invoke(this, EventArgs.Empty);
         }
 
-        /// <inheritdoc />
-        public IServiceProvider ServiceProvider { get; }
+        /// <summary>
+        /// Gets the services of the application for this session. They are created when the session needs them for the first time.
+        /// </summary>
+        internal SessionServices Services => _services ??= _serviceSource.CreateSessionServices();
+
+        /// <summary>
+        /// Gets a value indicating whether the application has a user authenticator, without it authentication is not offered.
+        /// </summary>
+        internal bool HasUserAuthenticator => _serviceSource.HasUserAuthenticator;
+
+        /// <summary>
+        /// Releases the services that have been created for the session.
+        /// </summary>
+        /// <returns>A task that completes when the services have been released.</returns>
+        internal ValueTask DisposeServicesAsync()
+        {
+            var services = _services;
+            _services = null;
+
+            return services?.DisposeAsync() ?? ValueTask.CompletedTask;
+        }
 
         /// <inheritdoc />
         public SmtpServerOptions ServerOptions { get; }

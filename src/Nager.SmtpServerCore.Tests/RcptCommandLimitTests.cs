@@ -2,6 +2,7 @@
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Protocol;
+using Nager.SmtpServerCore.Tests.Helpers;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -17,7 +18,7 @@ namespace Nager.SmtpServerCore.Tests
             var stream = new MemoryStream();
 
             var context = new SmtpSessionContext(
-                new ServiceProvider(),
+                new TestServices(),
                 new SmtpServerOptionsBuilder().ServerName("localhost").MaxRcptToCount(maxRcptToCount).Build(),
                 new EndpointDefinitionBuilder().Build())
             {

@@ -38,7 +38,7 @@ namespace Nager.SmtpServerCore.Tests
                 .Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint))
                 .Endpoint(endpoint => endpoint.Endpoint(occupiedEndpoint))
                 .Build();
-            using var server = new SmtpServer(options, new ServiceProvider());
+            using var server = new SmtpServer(options, new TestServices());
 
             var start = server.StartAsync(Cancellation);
 
@@ -93,7 +93,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             using var cancellationTokenSource = new CancellationTokenSource();
             var listenerFactory = new CountingEndpointListenerFactory();
-            var serviceProvider = new ServiceProvider();
+            var serviceProvider = new TestServices();
             serviceProvider.Add(listenerFactory);
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint)).Build();
             using var server = new SmtpServer(options, serviceProvider);
@@ -120,7 +120,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             using var cancellationTokenSource = new CancellationTokenSource();
             var listenerFactory = new CountingEndpointListenerFactory();
-            var serviceProvider = new ServiceProvider();
+            var serviceProvider = new TestServices();
             serviceProvider.Add(listenerFactory);
             var options = new SmtpServerOptionsBuilder()
                 .ServerName("localhost")
@@ -156,7 +156,7 @@ namespace Nager.SmtpServerCore.Tests
         public async Task SeveralEndpoints_ShareTheSessionLimit()
         {
             var listenerFactory = new CountingEndpointListenerFactory();
-            var serviceProvider = new ServiceProvider();
+            var serviceProvider = new TestServices();
             serviceProvider.Add(listenerFactory);
             var options = new SmtpServerOptionsBuilder()
                 .ServerName("localhost")
@@ -265,7 +265,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             // the listener fails permanently, e.g. because the process cannot open any more connections
             var listenerFactory = new FailingEndpointListenerFactory();
-            var serviceProvider = new ServiceProvider();
+            var serviceProvider = new TestServices();
             serviceProvider.Add(listenerFactory);
             var faults = 0;
 

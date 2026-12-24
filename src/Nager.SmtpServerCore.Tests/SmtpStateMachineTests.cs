@@ -3,6 +3,7 @@ using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.StateMachine;
+using Nager.SmtpServerCore.Tests.Helpers;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipelines;
@@ -47,7 +48,7 @@ namespace Nager.SmtpServerCore.Tests
                 endpoint.Certificate(new NullCertificateFactory());
             }
 
-            var context = new SmtpSessionContext(new ServiceProvider(), new SmtpServerOptionsBuilder().Build(), endpoint.Build())
+            var context = new SmtpSessionContext(new TestServices(), new SmtpServerOptionsBuilder().Build(), endpoint.Build())
             {
                 Pipe = new FakePipe(isSecure)
             };

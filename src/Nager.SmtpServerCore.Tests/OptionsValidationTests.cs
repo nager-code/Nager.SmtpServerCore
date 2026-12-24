@@ -1,4 +1,5 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
+using Nager.SmtpServerCore.Tests.Helpers;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -72,7 +73,7 @@ namespace Nager.SmtpServerCore.Tests
         public async Task Server_DoesNotStart_WithoutAnEndpoint()
         {
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Build();
-            using var server = new SmtpServer(options, new ServiceProvider());
+            using var server = new SmtpServer(options, new TestServices());
 
             // StartAsync completed at once and without an error, the server did not listen on any port
             await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
@@ -83,7 +84,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             // neither Port nor Endpoint has been called for this endpoint, starting the server failed with a NullReferenceException
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(endpoint => endpoint.AuthenticationRequired(false)).Build();
-            using var server = new SmtpServer(options, new ServiceProvider());
+            using var server = new SmtpServer(options, new TestServices());
 
             var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
 
@@ -95,8 +96,8 @@ namespace Nager.SmtpServerCore.Tests
         {
             var options = new SmtpServerOptionsBuilder().Build();
 
-            Assert.Throws<ArgumentNullException>(() => new SmtpServer(null!, new ServiceProvider()));
-            Assert.Throws<ArgumentNullException>(() => new SmtpServer(options, null!));
+            Assert.Throws<ArgumentNullException>(() => new SmtpServer(null!, new TestServices()));
+            Assert.Throws<ArgumentNullException>(() => new SmtpServer(options, (SmtpServerServices)null!));
         }
     }
 }

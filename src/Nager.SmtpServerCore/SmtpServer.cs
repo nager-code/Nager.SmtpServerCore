@@ -11,7 +11,7 @@ namespace Nager.SmtpServerCore
     /// <summary>
     /// Smtp Server
     /// </summary>
-    public class SmtpServer : IDisposable
+    public class SmtpServer : IDisposable, ISmtpSessionEvents
     {
         /// <summary>
         /// Raised when a session has been created.
@@ -34,8 +34,7 @@ namespace Nager.SmtpServerCore
         public event EventHandler<SessionEventArgs>? SessionCancelled;
 
         readonly SmtpServerOptions _options;
-        readonly IServiceProvider _serviceProvider;
-        readonly IEndpointListenerFactory _endpointListenerFactory;
+        readonly ServiceSource _serviceSource;
         readonly SmtpSessionManager _sessionManager;
         static readonly TimeSpan MinAcceptRetryDelay = TimeSpan.FromMilliseconds(10);
         static readonly TimeSpan MaxAcceptRetryDelay = TimeSpan.FromSeconds(1);
@@ -46,15 +45,30 @@ namespace Nager.SmtpServerCore
         bool _disposed;
 
         /// <summary>
-        /// Constructor.
+        /// Creates a server that works with the given services.
         /// </summary>
         /// <param name="options">The SMTP server options.</param>
-        /// <param name="serviceProvider">The service provider to use when resolving services.</param>
+        /// <param name="services">The services of the application, the message store is required.</param>
+        public SmtpServer(SmtpServerOptions options, SmtpServerServices services)
+            : this(options, ServiceSource.From(services ?? throw new ArgumentNullException(nameof(services))))
+        {
+        }
+
+        /// <summary>
+        /// Creates a server that takes its services from a service provider: <see cref="Storage.IMessageStore"/> (required),
+        /// <see cref="Storage.IMailboxFilter"/>, <see cref="Authentication.IUserAuthenticator"/>, <see cref="Protocol.ISmtpCommandFactory"/>
+        /// and <see cref="IEndpointListenerFactory"/>. With a provider that supports scopes, every session gets a scope of its own.
+        /// </summary>
+        /// <param name="options">The SMTP server options.</param>
+        /// <param name="serviceProvider">The service provider of the application.</param>
         public SmtpServer(SmtpServerOptions options, IServiceProvider serviceProvider)
+            : this(options, ServiceSource.From(serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider))))
+        {
+        }
+
+        SmtpServer(SmtpServerOptions options, ServiceSource serviceSource)
         {
             ArgumentNullException.ThrowIfNull(options);
-
-            ArgumentNullException.ThrowIfNull(serviceProvider);
 
             if (options.MaxConcurrentSessions <= 0)
             {
@@ -62,9 +76,8 @@ namespace Nager.SmtpServerCore
             }
 
             _options = options;
-            _serviceProvider = serviceProvider;
+            _serviceSource = serviceSource;
             _sessionManager = new SmtpSessionManager(this, options.MaxConcurrentSessions);
-            _endpointListenerFactory = serviceProvider.GetServiceOrDefault(EndpointListenerFactory.Default);
         }
 
         /// <inheritdoc/>
@@ -134,6 +147,18 @@ namespace Nager.SmtpServerCore
             SessionCancelled?.Invoke(this, args);
         }
 
+        /// <inheritdoc />
+        void ISmtpSessionEvents.SessionCreated(SessionEventArgs args) => OnSessionCreated(args);
+
+        /// <inheritdoc />
+        void ISmtpSessionEvents.SessionCompleted(SessionEventArgs args) => OnSessionCompleted(args);
+
+        /// <inheritdoc />
+        void ISmtpSessionEvents.SessionFaulted(SessionFaultedEventArgs args) => OnSessionFaulted(args);
+
+        /// <inheritdoc />
+        void ISmtpSessionEvents.SessionCancelled(SessionEventArgs args) => OnSessionCancelled(args);
+
         /// <summary>
         /// Starts the SMTP server.
         /// </summary>
@@ -144,6 +169,7 @@ namespace Nager.SmtpServerCore
         public async Task StartAsync(CancellationToken cancellationToken)
         {
             ValidateOptions();
+            _serviceSource.Validate();
 
             // The listeners can be stopped either by the caller cancelling the CancellationToken used when starting the server, or when calling
             // the shutdown method. The Shutdown method will stop the listeners and allow any active sessions to finish gracefully.
@@ -159,7 +185,7 @@ namespace Nager.SmtpServerCore
                 // every endpoint is opened before the first connection is accepted, so the caller gets to know when one of them is not available
                 foreach (var endpointDefinition in _options.Endpoints)
                 {
-                    endpointListeners.Add(new KeyValuePair<EndpointDefinition, IEndpointListener>(endpointDefinition, _endpointListenerFactory.CreateListener(endpointDefinition)));
+                    endpointListeners.Add(new KeyValuePair<EndpointDefinition, IEndpointListener>(endpointDefinition, _serviceSource.EndpointListenerFactory.CreateListener(endpointDefinition)));
                 }
 
                 var tasks = endpointListeners.Select(e => ListenAsync(e.Key, e.Value, listenerTokenSource.Token, sessionTokenSource.Token));
@@ -238,7 +264,7 @@ namespace Nager.SmtpServerCore
 
             while (listenerToken.IsCancellationRequested == false)
             {
-                var sessionContext = new SmtpSessionContext(_serviceProvider, _options, endpointDefinition);
+                var sessionContext = new SmtpSessionContext(_serviceSource, _options, endpointDefinition);
 
                 try
                 {

@@ -44,7 +44,7 @@ namespace Nager.SmtpServerCore.Protocol
         {
             context.Authentication = AuthenticationContext.Unauthenticated;
 
-            if (context.ServiceProvider.HasService<IUserAuthenticatorFactory, IUserAuthenticator>() == false)
+            if (context.HasUserAuthenticator == false)
             {
                 await context.Pipe.Output.WriteReplyAsync(SmtpResponse.CommandNotImplemented, cancellationToken).ConfigureAwait(false);
                 return false;
@@ -97,9 +97,9 @@ namespace Nager.SmtpServerCore.Protocol
         {
             try
             {
-                using var container = context.ServiceProvider.GetService<IUserAuthenticatorFactory, IUserAuthenticator>(context, UserAuthenticator.Default);
+                var userAuthenticator = context.Services.UserAuthenticator ?? throw new InvalidOperationException("The user authenticator is not available.");
 
-                return await container.Instance.AuthenticateAsync(context, user, password, cancellationToken).ConfigureAwait(false);
+                return await userAuthenticator.AuthenticateAsync(context, user, password, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is OperationCanceledException == false && exception is SmtpResponseException == false)
             {

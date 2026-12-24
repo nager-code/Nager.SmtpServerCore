@@ -12,11 +12,17 @@ namespace Nager.SmtpServerCore.Tests.Mocks
     /// </summary>
     internal sealed class DisposableMessageStore : MessageStore, IDisposable
     {
+        int _messages;
+
         public bool IsDisposed { get; private set; }
+
+        public int Messages => Volatile.Read(ref _messages);
 
         public override Task<SmtpResponse> SaveAsync(ISessionContext context, IMessageTransaction transaction, ReadOnlySequence<byte> buffer, CancellationToken cancellationToken)
         {
             ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+            Interlocked.Increment(ref _messages);
 
             return Task.FromResult(SmtpResponse.Ok);
         }

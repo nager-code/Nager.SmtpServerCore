@@ -18,7 +18,7 @@ namespace Nager.SmtpServerCore
 
         readonly SmtpStateMachine _stateMachine;
         readonly SmtpSessionContext _context;
-        readonly SmtpParser _parser;
+        SmtpParser? _parser;
 
         /// <summary>
         /// Constructor.
@@ -28,7 +28,6 @@ namespace Nager.SmtpServerCore
         {
             _context = context;
             _stateMachine = new SmtpStateMachine(_context);
-            _parser = new SmtpParser(context.ServiceProvider.GetServiceOrDefault<ISmtpCommandFactory>(new SmtpCommandFactory()));
         }
 
         /// <summary>
@@ -132,12 +131,15 @@ namespace Nager.SmtpServerCore
 
             try
             {
+                // the services of the session are not created before the session runs
+                var parser = _parser ??= new SmtpParser(context.Services.CommandFactory);
+
                 SmtpCommand? command = null;
 
                 await context.Pipe.Input.ReadLineAsync(
                     buffer =>
                     {
-                        if (_parser.TryMake(ref buffer, out command, out var errorResponse) == false)
+                        if (parser.TryMake(ref buffer, out command, out var errorResponse) == false)
                         {
                             var properties = new Dictionary<string, object>()
                             {

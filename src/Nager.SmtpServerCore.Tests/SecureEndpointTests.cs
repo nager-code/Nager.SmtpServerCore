@@ -48,7 +48,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             // the options are checked again when the server starts
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(SecureEndpointWithoutCertificate()).Build();
-            using var server = new SmtpServer(options, new ServiceProvider());
+            using var server = new SmtpServer(options, new TestServices());
 
             await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
         }
@@ -57,7 +57,7 @@ namespace Nager.SmtpServerCore.Tests
         public async Task Session_IsNotStartedOverAnUnprotectedConnection()
         {
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Build();
-            var serviceProvider = new ServiceProvider();
+            var serviceProvider = new TestServices();
             var client = new MockClientStream("EHLO client\r\nQUIT\r\n");
             var context = new SmtpSessionContext(serviceProvider, options, SecureEndpointWithoutCertificate())
             {

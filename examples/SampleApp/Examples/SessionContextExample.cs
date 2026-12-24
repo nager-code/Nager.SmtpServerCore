@@ -3,6 +3,7 @@ using Nager.SmtpServerCore.Authentication;
 using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Tracing;
+using Nager.SmtpServerCore.Storage;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -27,10 +28,13 @@ namespace SampleApp.Examples
                         .Port(9025))
                 .Build();
 
-            var serviceProvider = new ServiceProvider();
-            serviceProvider.Add(new AuthenticationHandler());
+            var services = new SmtpServerServices
+            {
+                MessageStore = MessageStore.Null,
+                UserAuthenticator = new AuthenticationHandler()
+            };
 
-            var server = new Nager.SmtpServerCore.SmtpServer(options, serviceProvider);
+            var server = new Nager.SmtpServerCore.SmtpServer(options, services);
 
             server.SessionCreated += OnSessionCreated;
             server.SessionCompleted += OnSessionCompleted;

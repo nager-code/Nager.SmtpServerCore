@@ -253,7 +253,7 @@ namespace Nager.SmtpServerCore.Tests
         public async Task MessageForThePostmaster_IsStoredWithTheRecipient()
         {
             var store = new MockMessageStore();
-            var serviceProvider = new ServiceProvider();
+            var serviceProvider = new TestServices();
             serviceProvider.Add(store);
 
             var client = new MockClientStream("EHLO client\r\nMAIL FROM:<from@example.com>\r\nRCPT TO:<Postmaster>\r\nDATA\r\nSubject: test\r\n\r\ntext\r\n.\r\nQUIT\r\n");
@@ -285,7 +285,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             var client = new MockClientStream("EHLO client\r\nMAIL FROM:<from@example.com> SIZE=1 SIZE=2\r\nNOOP\r\nQUIT\r\n");
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Build();
-            var context = new SmtpSessionContext(new ServiceProvider(), options, new EndpointDefinitionBuilder().Build())
+            var context = new SmtpSessionContext(new TestServices(), options, new EndpointDefinitionBuilder().Build())
             {
                 Pipe = new SecurableDuplexPipe(client, () => { })
             };

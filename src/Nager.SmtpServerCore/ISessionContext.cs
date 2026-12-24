@@ -35,11 +35,6 @@ namespace Nager.SmtpServerCore
         event EventHandler<EventArgs>? SessionAuthenticated;
 
         /// <summary>
-        /// The service provider instance. 
-        /// </summary>
-        IServiceProvider ServiceProvider { get; }
-
-        /// <summary>
         /// Gets the options that the server was created with.
         /// </summary>
         SmtpServerOptions ServerOptions { get; }

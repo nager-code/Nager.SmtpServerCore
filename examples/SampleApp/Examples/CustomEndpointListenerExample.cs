@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Nager.SmtpServerCore.Storage;
+using System;
 using System.Buffers;
 using System.IO;
 using System.IO.Pipelines;
@@ -30,10 +31,13 @@ namespace SampleApp.Examples
                         .Certificate(CreateCertificate()))
                 .Build();
 
-            var serviceProvider = new ServiceProvider();
-            serviceProvider.Add(new CustomEndpointListenerFactory());
+            var services = new SmtpServerServices
+            {
+                MessageStore = MessageStore.Null,
+                EndpointListenerFactory = new CustomEndpointListenerFactory()
+            };
 
-            var server = new SmtpServer(options, serviceProvider);
+            var server = new SmtpServer(options, services);
 
             var serverTask = server.StartAsync(cancellationTokenSource.Token);
 

@@ -1,5 +1,6 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
+using Nager.SmtpServerCore.Tests.Helpers;
 using System;
 using System.Collections.Concurrent;
 using System.IO.Pipelines;
@@ -72,7 +73,7 @@ namespace Nager.SmtpServerCore.Tests
         sealed class SmtpServerUnderTest : IAsyncDisposable
         {
             readonly SmtpServerOptions _options;
-            readonly ServiceProvider _serviceProvider = new ServiceProvider();
+            readonly TestServices _serviceProvider = new TestServices();
             readonly EndpointDefinition _endpointDefinition = new EndpointDefinitionBuilder().Build();
             readonly SmtpSessionManager _manager;
             readonly ConcurrentDictionary<SmtpSessionContext, ConnectedClient> _clients = new();

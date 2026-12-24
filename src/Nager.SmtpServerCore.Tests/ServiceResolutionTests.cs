@@ -1,9 +1,12 @@
-﻿using Nager.SmtpServerCore.Authentication;
-using Nager.SmtpServerCore.ComponentModel;
+﻿using Microsoft.Extensions.DependencyInjection;
+using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Storage;
 using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
 using System;
+using System.Collections.Concurrent;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Xunit;
@@ -11,8 +14,7 @@ using Xunit;
 namespace Nager.SmtpServerCore.Tests
 {
     /// <summary>
-    /// Verifies how the services of the application (message store, mailbox filter, user authenticator) are resolved
-    /// and who disposes them.
+    /// Verifies where the server gets the services of the application from, when it creates them and who disposes them.
     /// </summary>
     public sealed class ServiceResolutionTests
     {
@@ -28,59 +30,142 @@ namespace Nager.SmtpServerCore.Tests
                 .Build();
         }
 
-        static async Task<string?> SendMessageAsync(TestServer server)
+        static async Task<string?> SendMessageAsync(TestServer server, int messages = 1)
         {
             using var client = await server.ConnectAndReadGreetingAsync();
 
-            var reply = await client.SendMessageAsync();
+            string? reply = null;
+
+            for (var i = 0; i < messages; i++)
+            {
+                reply = await client.SendMessageAsync();
+            }
+
             await client.CommandAsync("QUIT");
 
             return reply;
         }
 
         [Fact]
-        public async Task RegisteredInstance_IsNotDisposed()
+        public async Task InstanceOfTheApplication_IsUsedForEveryMessageAndNotDisposed()
         {
             var messageStore = new DisposableMessageStore();
-            await using var server = TestServer.Start(services: services => services.Add((IMessageStore)messageStore));
+
+            await using var server = TestServer.Start(services: services => services.Add(messageStore));
 
             Assert.Equal("250 Ok", await SendMessageAsync(server));
             Assert.Equal("250 Ok", await SendMessageAsync(server));
-            Assert.False(messageStore.IsDisposed, "the instance belongs to the application, it is used for every message");
+
+            await server.WaitForEndedSessionsAsync(2);
+
+            Assert.Equal(2, messageStore.Messages);
+            Assert.False(messageStore.IsDisposed, "the instance belongs to the application");
         }
 
         [Fact]
-        public async Task InstanceOfTheServiceProvider_IsNotDisposed()
+        public async Task SingletonOfTheContainer_IsUsedForEveryMessageAndNotDisposedWithASession()
         {
-            // the service provider of the application owns its singletons
             var messageStore = new DisposableMessageStore();
-            await using var server = TestServer.Start(Options(), SingleServiceProvider.Of<IMessageStore>(messageStore));
+
+            await using var server = TestServer.Start(Options(), services => services.AddSingleton<IMessageStore>(messageStore));
 
             Assert.Equal("250 Ok", await SendMessageAsync(server));
             Assert.Equal("250 Ok", await SendMessageAsync(server));
-            Assert.False(messageStore.IsDisposed);
+
+            await server.WaitForEndedSessionsAsync(2);
+
+            Assert.Equal(2, messageStore.Messages);
+            Assert.False(messageStore.IsDisposed, "the container owns its singletons");
         }
 
         [Fact]
-        public async Task InstanceCreatedByAFactory_IsDisposedAfterItHasBeenUsed()
+        public async Task ScopedService_IsCreatedForEverySessionAndDisposedWithIt()
         {
-            DisposableMessageStore? messageStore = null;
-            var factory = new DelegatingMessageStoreFactory(_ => messageStore = new DisposableMessageStore());
-            await using var server = TestServer.Start(services: services => services.Add(factory));
+            var created = new ConcurrentQueue<DisposableMessageStore>();
 
+            await using var server = TestServer.Start(Options(), services => services.AddScoped<IMessageStore>(_ =>
+            {
+                var messageStore = new DisposableMessageStore();
+                created.Enqueue(messageStore);
+
+                return messageStore;
+            }));
+
+            // two messages in the first session, one in the second
+            Assert.Equal("250 Ok", await SendMessageAsync(server, messages: 2));
             Assert.Equal("250 Ok", await SendMessageAsync(server));
-            Assert.True(messageStore!.IsDisposed, "the instance has been created for this message only");
+
+            await server.WaitForEndedSessionsAsync(2);
+
+            Assert.Equal(new[] { 2, 1 }, created.Select(messageStore => messageStore.Messages).ToArray());
+
+            // the services are released after the event that reports the end of the session
+            Assert.True(await TestServer.WaitUntilAsync(() => created.All(messageStore => messageStore.IsDisposed)), "the store has been created for one session");
         }
 
         [Fact]
-        public async Task UserAuthenticator_CanBeResolvedWithoutAFactory()
+        public async Task Services_AreNotCreatedForASessionThatDoesNotNeedThem()
         {
-            // the usual registration with dependency injection: services.AddSingleton<IUserAuthenticator, ...>()
+            var created = 0;
+
+            await using var server = TestServer.Start(Options(), services => services.AddScoped<IMessageStore>(_ =>
+            {
+                created++;
+
+                return new DisposableMessageStore();
+            }));
+
+            using (var client = await server.ConnectAndReadGreetingAsync())
+            {
+                Assert.StartsWith("250", await client.CommandAsync("EHLO client"));
+                Assert.StartsWith("221", await client.CommandAsync("QUIT"));
+            }
+
+            await server.WaitForEndedSessionsAsync(1);
+
+            Assert.Equal(0, created);
+        }
+
+        [Fact]
+        public async Task Server_DoesNotStart_WithoutAMessageStore()
+        {
+            // the server answered "250 Ok" and discarded every message
+            await using var serviceProvider = new ServiceCollection().BuildServiceProvider();
+            using var server = new SmtpServer(Options(), serviceProvider);
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
+
+            Assert.Contains("message store", exception.Message);
+        }
+
+        [Fact]
+        public async Task Server_DoesNotStart_WithAServiceProviderThatHasNoMessageStore()
+        {
+            // a service provider that cannot be asked what it contains
+            using var server = new SmtpServer(Options(), new EmptyServiceProvider());
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
+        }
+
+        [Fact]
+        public async Task MessageStoreNull_DiscardsTheMessagesWhenTheApplicationAsksForIt()
+        {
+            await using var server = TestServer.Start(Options(), services => services.AddSingleton(MessageStore.Null));
+
+            Assert.Equal("250 Ok", await SendMessageAsync(server));
+        }
+
+        [Fact]
+        public async Task UserAuthenticator_IsTakenFromTheContainer()
+        {
             var authenticator = new RecordingUserAuthenticator();
+
             await using var server = TestServer.Start(
                 Options(endpoint => endpoint.AllowUnsecureAuthentication()),
-                SingleServiceProvider.Of<IUserAuthenticator>(authenticator));
+                services => services.AddSingleton(MessageStore.Null).AddSingleton<IUserAuthenticator>(authenticator));
+
             using var client = await server.ConnectAndReadGreetingAsync();
+
             Assert.Contains("AUTH PLAIN LOGIN", await client.CommandAsync("EHLO client"));
 
             var reply = await client.CommandAsync("AUTH PLAIN " + Convert.ToBase64String(Encoding.ASCII.GetBytes("\0user\0password")));
@@ -90,25 +175,12 @@ namespace Nager.SmtpServerCore.Tests
         }
 
         [Fact]
-        public void Defaults_DoNotContainAUserAuthenticator()
-        {
-            var serviceProvider = new ServiceProvider();
-
-            serviceProvider.AddDefaults();
-
-            // the default authenticator accepts every password
-            Assert.Null(serviceProvider.GetService(typeof(IUserAuthenticator)));
-            Assert.Null(serviceProvider.GetService(typeof(IUserAuthenticatorFactory)));
-            Assert.NotNull(serviceProvider.GetService(typeof(IMailboxFilter)));
-            Assert.NotNull(serviceProvider.GetService(typeof(IMessageStore)));
-        }
-
-        [Fact]
-        public async Task Defaults_DoNotLetEverybodyPassAnEndpointThatRequiresAuthentication()
+        public async Task WithoutAUserAuthenticator_NobodyPassesAnEndpointThatRequiresAuthentication()
         {
             await using var server = TestServer.Start(
-                endpoint => endpoint.AllowUnsecureAuthentication().AuthenticationRequired(),
-                services => services.AddDefaults());
+                Options(endpoint => endpoint.AllowUnsecureAuthentication().AuthenticationRequired()),
+                services => services.AddSingleton(MessageStore.Null));
+
             using var client = await server.ConnectAndReadGreetingAsync();
 
             Assert.DoesNotContain("AUTH", await client.CommandAsync("EHLO client"));
@@ -118,6 +190,41 @@ namespace Nager.SmtpServerCore.Tests
 
             Assert.StartsWith("502 ", reply);
             Assert.StartsWith("530 ", await client.CommandAsync("MAIL FROM:<from@example.com>"));
+        }
+
+        [Fact]
+        public async Task AddSmtpServer_RegistersTheServerWithItsOptions()
+        {
+            var messageStore = new DisposableMessageStore();
+
+            var services = new ServiceCollection();
+            services.AddSingleton<IMessageStore>(messageStore);
+            services.AddSmtpServer(options => options.ServerName("example.org").Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint)));
+
+            await using var serviceProvider = services.BuildServiceProvider(validateScopes: true);
+
+            var server = serviceProvider.GetRequiredService<SmtpServer>();
+
+            Assert.Same(server, serviceProvider.GetRequiredService<SmtpServer>());
+            Assert.Equal("example.org", serviceProvider.GetRequiredService<SmtpServerOptions>().ServerName);
+        }
+
+        [Fact]
+        public void TypedServices_RequireAMessageStore()
+        {
+            var services = new SmtpServerServices { MessageStore = MessageStore.Null };
+
+            Assert.Same(MailboxFilter.Default, services.MailboxFilter);
+            Assert.Null(services.UserAuthenticator);
+            Assert.IsType<SmtpCommandFactory>(services.CommandFactory);
+
+            Assert.Throws<ArgumentNullException>(() => new SmtpServer(Options(), (SmtpServerServices)null!));
+            Assert.Throws<ArgumentNullException>(() => new SmtpServer(Options(), (IServiceProvider)null!));
+        }
+
+        sealed class EmptyServiceProvider : IServiceProvider
+        {
+            public object? GetService(Type serviceType) => null;
         }
     }
 }

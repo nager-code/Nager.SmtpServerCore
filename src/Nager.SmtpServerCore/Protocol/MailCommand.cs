@@ -68,9 +68,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             try
             {
-                using var container = context.ServiceProvider.GetService<IMailboxFilterFactory, IMailboxFilter>(context, MailboxFilter.Default);
-
-                accepted = await container.Instance.CanAcceptFromAsync(context, Address, (int)Math.Min(size, int.MaxValue), cancellationToken).ConfigureAwait(false);
+                accepted = await context.Services.MailboxFilter.CanAcceptFromAsync(context, Address, (int)Math.Min(size, int.MaxValue), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is OperationCanceledException == false && exception is SmtpResponseException == false)
             {

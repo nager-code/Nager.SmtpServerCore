@@ -7,12 +7,14 @@
 - A message that contains a CR or LF outside of a CRLF is rejected with `554`, such a message can hide a second message (SMTP smuggling). `SmtpServerOptionsBuilder.AllowBareNewlines()` restores the previous behaviour. `ISmtpServerOptions` has the new member `AllowBareNewlines`.
 - A secure endpoint without a certificate is rejected when it is built (`InvalidOperationException`), it used to talk to its clients without TLS. This includes `SmtpServerOptionsBuilder.Port(port, isSecure: true)`, use `Endpoint(builder => builder.Port(port, true).Certificate(certificate))`.
 - TLS 1.3 is enabled by default in addition to TLS 1.2.
-- `ServiceProvider.AddDefaults()` no longer adds `UserAuthenticator.Default`, which accepts every password.
+- The server does not start without a message store (`InvalidOperationException`). Without one it answered `250 Ok` and discarded every message. `MessageStore.Null` (it was `MessageStore.Default`) is the store for a server that is meant to discard.
+- Nobody can authenticate without an `IUserAuthenticator`. `UserAuthenticator.Default`, which accepted every password, has been removed, as has `ServiceProvider.AddDefaults()`, which registered it.
+- With a service provider that supports scopes (`IServiceScopeFactory`), every session gets a scope of its own. A service is resolved once for a session, when the session needs it for the first time, not once for every command. A service that is registered as scoped lives as long as the session, a transient one as well.
 - `SmtpServer.Shutdown()` no longer cancels the active sessions, it only stops the listeners as documented. Cancel the token passed to `StartAsync` to end the sessions.
 - `SmtpServer.StartAsync` fails at once when an endpoint cannot be opened or when no endpoint is configured.
 - A connection is only accepted when a session slot is free, until then it waits in the queue of the operating system. With several endpoints, each endpoint can have accepted one connection that waits for its slot.
 - Options the server cannot work with throw an `ArgumentOutOfRangeException`: `MaxConcurrentSessions`, `MaxRetryCount`, `MaxRcptToCount` and `MaxAuthenticationAttempts` below 1, `CommandWaitTimeout` and `SessionTimeout` that are not greater than zero.
-- An instance that is added to the service provider, or resolved from the service provider of the application, is no longer disposed by the server. Only instances created by a factory are.
+- An instance that the application passes to the server, or a singleton of its service provider, is no longer disposed by the server. A service that has been created for a session is disposed with the scope of the session.
 - The default greeting no longer contains the version of the library.
 - `MailboxExtensionMethods.AsAddress` quotes the user of an address when that is required, e.g. `"a@b"@example.com`.
 - Malformed commands that were accepted are rejected with `501`: malformed or repeated MAIL parameters, a SIZE that is not a number, text after the address of RCPT, control characters in a command.
@@ -20,6 +22,11 @@
 - The name of a command has to be followed by whitespace or by the end of the line. `HELO[127.0.0.1]` or `EHLO1.2.3.4` were accepted and are answered with `502` like every other unknown command.
 - The method of AUTH has to be followed by whitespace, `AUTH PLAIN=...` or `AUTH LOGIN;` were accepted and are answered with `504`. A text behind the initial response was ignored and is rejected with `501`. More than one whitespace character in front of the initial response is accepted.
 - The library no longer makes its internals visible to an assembly named `SampleApp`.
+
+### Added
+
+- `SmtpServerServices` holds the services of the application with their types: `new SmtpServer(options, new SmtpServerServices { MessageStore = store })`. The message store is required, the mailbox filter, the user authenticator, the command factory and the endpoint listener factory are optional.
+- `services.AddSmtpServer(options => ...)` registers the server and its options with `Microsoft.Extensions.DependencyInjection`. The library references `Microsoft.Extensions.DependencyInjection.Abstractions`.
 
 ### Changed
 
@@ -29,6 +36,7 @@
 
 ### Removed
 
+- The service provider of the library and what came with it: `ComponentModel.ServiceProvider`, `ServiceProviderExtensions`, `DisposableContainer<T>`, `ISessionContextInstanceFactory<T>`, `IMessageStoreFactory`, `IMailboxFilterFactory`, `IUserAuthenticatorFactory`, `DelegatingMessageStoreFactory`, `DelegatingMailboxFilterFactory`, `DelegatingUserAuthenticatorFactory` and `ISessionContext.ServiceProvider`. Use `SmtpServerServices`, or register the services as scoped with a dependency injection container when every session needs its own instance. A service gets what it needs through its constructor instead of looking it up in the session context.
 - `PipelineException` and `PipelineCancelledException`, the library never threw them.
 - The library targets .NET 10 only. The build for .NET Standard 2.1 has been removed, with it the support for .NET 8 and .NET 9, which are out of support since November 2026, and for older runtimes.
 - `SmtpParser` reads the bytes of a command directly, it is several times faster and accepts and rejects the same commands as before. The public members that came with splitting a line into tokens have been removed: the types `TokenReader`, `Token` and `TokenKind`, and the methods of `SmtpParser` for the parts of a command (`TryMakeHelo`, `TryMakeMailbox`, ...). `SmtpParser.TryMake` for a line is unchanged.
@@ -51,7 +59,7 @@
 - AUTH PLAIN only passed the first line of a password to the user authenticator, and answered malformed credentials with two replies.
 - The response to an AUTH challenge was awaited until the session timeout instead of `CommandWaitTimeout`.
 - AUTH was rejected after the first message of a session on a secure endpoint.
-- AUTH was answered with `502` when an `IUserAuthenticator` was registered without a factory, although it was advertised.
+- AUTH was answered with `502` when an `IUserAuthenticator` was registered with the service provider of the application, although it was advertised.
 - A session that authenticated before STARTTLS stayed authenticated afterwards.
 - `TracingSmtpCommandVisitor` wrote the credentials of AUTH.
 - An exception of the message store, mailbox filter or user authenticator was not reported. It is passed to `ISessionContext.ResponseException` as inner exception, the client gets `554`, `451` or `454`.

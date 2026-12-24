@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Nager.SmtpServerCore.Storage;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Nager.SmtpServerCore;
@@ -17,10 +18,13 @@ namespace SampleApp.Examples
                 .Port(9025)
                 .Build();
 
-            var serviceProvider = new ServiceProvider();
-            serviceProvider.Add(new SampleMailboxFilter(TimeSpan.FromSeconds(5)));
+            var services = new SmtpServerServices
+            {
+                MessageStore = MessageStore.Null,
+                MailboxFilter = new SampleMailboxFilter(TimeSpan.FromSeconds(5))
+            };
 
-            var server = new SmtpServer(options, serviceProvider);
+            var server = new SmtpServer(options, services);
             server.SessionCreated += OnSessionCreated;
             server.SessionCompleted += OnSessionCompleted;
             server.SessionFaulted += OnSessionFaulted;

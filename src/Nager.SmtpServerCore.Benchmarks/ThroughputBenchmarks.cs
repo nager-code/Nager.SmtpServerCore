@@ -1,6 +1,6 @@
 ﻿using BenchmarkDotNet.Attributes;
 using MimeKit;
-using Nager.SmtpServerCore.ComponentModel;
+using Nager.SmtpServerCore.Storage;
 using System.Threading;
 using System.Threading.Tasks;
 using SmtpClient = MailKit.Net.Smtp.SmtpClient;
@@ -14,7 +14,7 @@ namespace Nager.SmtpServerCore.Benchmarks
             new SmtpServerOptionsBuilder()
                 .Port(9025, false)
                 .Build(),
-            ServiceProvider.Default);
+            new SmtpServerServices { MessageStore = MessageStore.Null });
 
         readonly CancellationTokenSource _smtpServerCancellationTokenSource = new CancellationTokenSource();
 

@@ -43,7 +43,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             try
             {
-                using var container = context.ServiceProvider.GetService<IMessageStoreFactory, IMessageStore>(context, MessageStore.Default);
+                var messageStore = context.Services.MessageStore;
 
                 SmtpResponse? response = null;
                 var received = false;
@@ -58,8 +58,7 @@ namespace Nager.SmtpServerCore.Protocol
 
                         received = true;
 
-                        // ReSharper disable once AccessToDisposedClosure
-                        response = await container.Instance.SaveAsync(context, context.Transaction, buffer, cancellationToken).ConfigureAwait(false);
+                        response = await messageStore.SaveAsync(context, context.Transaction, buffer, cancellationToken).ConfigureAwait(false);
                     },
                     context.ServerOptions.MaxMessageSizeOptions,
                     cancellationToken).ConfigureAwait(false);

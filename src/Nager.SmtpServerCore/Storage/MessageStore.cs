@@ -11,14 +11,15 @@ namespace Nager.SmtpServerCore.Storage
     public abstract class MessageStore : IMessageStore
     {
         /// <summary>
-        /// Default Message Store
+        /// A message store that accepts every message with "250 Ok" and discards it, for a server that is only a sink (e.g. in tests).
+        /// The server has no default store: a message is only discarded when the application says so.
         /// </summary>
-        public static readonly IMessageStore Default = new DefaultMessageStore();
+        public static readonly IMessageStore Null = new NullMessageStore();
 
         /// <inheritdoc />
         public abstract Task<SmtpResponse> SaveAsync(ISessionContext context, IMessageTransaction transaction, ReadOnlySequence<byte> buffer, CancellationToken cancellationToken);
 
-        sealed class DefaultMessageStore : MessageStore
+        sealed class NullMessageStore : MessageStore
         {
             /// <inheritdoc />
             public override Task<SmtpResponse> SaveAsync(ISessionContext context, IMessageTransaction transaction, ReadOnlySequence<byte> buffer, CancellationToken cancellationToken)

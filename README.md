@@ -38,9 +38,17 @@ var options = new SmtpServerOptionsBuilder()
     .Port(25, 587)
     .Build();
 
-var smtpServer = new SmtpServer(options, ServiceProvider.Default);
+var services = new SmtpServerServices
+{
+    MessageStore = new SampleMessageStore()
+};
+
+var smtpServer = new SmtpServer(options, services);
 await smtpServer.StartAsync(CancellationToken.None);
 ```
+
+The message store is required, a server does not accept messages that nobody stores.
+Use `MessageStore.Null` for a server that is meant to discard every message, e.g. in a test.
 
 ### What hooks are provided?
 
@@ -56,12 +64,14 @@ var options = new SmtpServerOptionsBuilder()
             .Certificate(CreateCertificate()))
     .Build();
 
-var serviceProvider = new ServiceProvider();
-serviceProvider.Add(new SampleMessageStore());
-serviceProvider.Add(new SampleMailboxFilter());
-serviceProvider.Add(new SampleUserAuthenticator());
+var services = new SmtpServerServices
+{
+    MessageStore = new SampleMessageStore(),
+    MailboxFilter = new SampleMailboxFilter(),
+    UserAuthenticator = new SampleUserAuthenticator()
+};
 
-var smtpServer = new SmtpServer(options, serviceProvider);
+var smtpServer = new SmtpServer(options, services);
 await smtpServer.StartAsync(CancellationToken.None);
 
 static X509Certificate2 CreateCertificate()
@@ -70,8 +80,21 @@ static X509Certificate2 CreateCertificate()
 }
 ```
 
-An instance that is added to the service provider is used for every session and is never disposed by the server.
-Add a factory (`IMessageStoreFactory`, `IMailboxFilterFactory`, `IUserAuthenticatorFactory`) when every session needs its own instance, the server disposes an instance that a factory created.
+These instances are used for every session and are never disposed by the server.
+Without a user authenticator the server does not offer authentication.
+
+#### With dependency injection
+
+The server also takes its services from an `IServiceProvider`, e.g. the one of `Microsoft.Extensions.DependencyInjection`:
+
+```cs
+services.AddScoped<IMessageStore, DatabaseMessageStore>();
+services.AddSingleton<IMailboxFilter, SampleMailboxFilter>();
+services.AddSmtpServer(options => options.ServerName("localhost").Port(25, 587));
+```
+
+Every session gets a scope of its own: a service that is registered as scoped is created once for a session, when the session needs it for the first time, and is disposed when the session ends.
+The server does not start when no `IMessageStore` is registered.
 
 ```cs
 public class SampleMessageStore : MessageStore

@@ -88,7 +88,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             static bool IsPlainLoginAllowed(ISessionContext context)
             {
-                if (context.ServiceProvider.HasService<IUserAuthenticatorFactory, IUserAuthenticator>() == false)
+                if (context is SmtpSessionContext sessionContext == false || sessionContext.HasUserAuthenticator == false)
                 {
                     return false;
                 }

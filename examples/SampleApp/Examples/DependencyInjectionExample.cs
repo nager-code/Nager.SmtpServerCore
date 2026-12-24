@@ -1,4 +1,5 @@
-﻿using System.Threading;
+﻿using Nager.SmtpServerCore.Storage;
+using System.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Nager.SmtpServerCore;
 using Nager.SmtpServerCore.Protocol;
@@ -18,6 +19,7 @@ namespace SampleApp.Examples
 
             var services = new ServiceCollection();
             services.AddSingleton(options);
+            services.AddSingleton(MessageStore.Null);
             services.AddTransient<ISmtpCommandFactory, CustomSmtpCommandFactory>();
 
             var server = new Nager.SmtpServerCore.SmtpServer(options, services.BuildServiceProvider());

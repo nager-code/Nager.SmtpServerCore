@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Nager.SmtpServerCore.Storage;
+using System;
 using System.IO;
 using System.Net;
 using System.Net.Security;
@@ -28,10 +29,13 @@ namespace SampleApp.Examples
                         .Certificate(CreateCertificate()))
                 .Build();
 
-            var serviceProvider = new ServiceProvider();
-            serviceProvider.Add(new SampleUserAuthenticator());
+            var services = new SmtpServerServices
+            {
+                MessageStore = MessageStore.Null,
+                UserAuthenticator = new SampleUserAuthenticator()
+            };
 
-            var server = new Nager.SmtpServerCore.SmtpServer(options, serviceProvider);
+            var server = new Nager.SmtpServerCore.SmtpServer(options, services);
             server.SessionCreated += OnSessionCreated;
             
             var serverTask = server.StartAsync(cancellationTokenSource.Token);
