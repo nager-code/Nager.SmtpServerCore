@@ -1,5 +1,48 @@
 # Change Log
 
+## Unreleased
+
+### Changes in behaviour
+
+- A message that contains a CR or LF outside of a CRLF is rejected with `554`, such a message can hide a second message (SMTP smuggling). `SmtpServerOptionsBuilder.AllowBareNewlines()` restores the previous behaviour. `ISmtpServerOptions` has the new member `AllowBareNewlines`.
+- A secure endpoint without a certificate is rejected when it is built (`InvalidOperationException`), it used to talk to its clients without TLS. This includes `SmtpServerOptionsBuilder.Port(port, isSecure: true)`, use `Endpoint(builder => builder.Port(port, true).Certificate(certificate))`.
+- TLS 1.3 is enabled by default in addition to TLS 1.2.
+- `ServiceProvider.AddDefaults()` no longer adds `UserAuthenticator.Default`, which accepts every password.
+- `SmtpServer.Shutdown()` no longer cancels the active sessions, it only stops the listeners as documented. Cancel the token passed to `StartAsync` to end the sessions.
+- `SmtpServer.StartAsync` fails at once when an endpoint cannot be opened or when no endpoint is configured.
+- A connection is only accepted when a session slot is free, until then it waits in the queue of the operating system.
+- Options the server cannot work with throw an `ArgumentOutOfRangeException`: `MaxConcurrentSessions`, `MaxRetryCount`, `MaxRcptToCount` and `MaxAuthenticationAttempts` below 1, `CommandWaitTimeout` and `SessionTimeout` that are not greater than zero.
+- An instance that is added to the service provider, or resolved from the service provider of the application, is no longer disposed by the server. Only instances created by a factory are.
+- The default greeting no longer contains the version of the library.
+- `MailboxExtensionMethods.AsAddress` quotes the user of an address when that is required, e.g. `"a@b"@example.com`.
+- Malformed commands that were accepted are rejected with `501`: malformed or repeated MAIL parameters, a SIZE that is not a number, text after the address of RCPT, control characters in a command.
+- AUTH PLAIN on behalf of another identity (authzid) is rejected, as is authentication data that is not valid Base64.
+- The library no longer makes its internals visible to an assembly named `SampleApp`.
+
+### Fixed
+
+- Quoted addresses were unescaped as a regular expression: a client could put line breaks into the user of an address, and an invalid escape closed the session.
+- The host of an internationalized address lost its non ASCII characters.
+- A command that crossed the boundary of two receive buffers could close the session without a reply (`NotImplementedException`, `IndexOutOfRangeException`), with pipelining after a few hundred commands.
+- Lower case commands were not recognized when the culture of the thread was Turkish.
+- A SIZE larger than 2 GB bypassed the size check of MAIL.
+- `NOOP` with a text was rejected.
+- A message without content (`.` directly after DATA) was not recognized, the server waited for more data.
+- The additional dot of a line starting with a dot was not removed from the first line of a message.
+- After a message that was not accepted, the next MAIL was rejected with `501 expected DATA`.
+- AUTH PLAIN only passed the first line of a password to the user authenticator, and answered malformed credentials with two replies.
+- The response to an AUTH challenge was awaited until the session timeout instead of `CommandWaitTimeout`.
+- AUTH was rejected after the first message of a session on a secure endpoint.
+- AUTH was answered with `502` when an `IUserAuthenticator` was registered without a factory, although it was advertised.
+- A session that authenticated before STARTTLS stayed authenticated afterwards.
+- `TracingSmtpCommandVisitor` wrote the credentials of AUTH.
+- An exception of the message store, mailbox filter or user authenticator was not reported. It is passed to `ISessionContext.ResponseException` as inner exception, the client gets `554`, `451` or `454`.
+- A handler of `SessionCreated` blocked the acceptance of other connections.
+- A failing accept was retried without a delay.
+- A client that did not read the replies of the server kept its session slot forever.
+- Endpoints with an IPv4 address could not be opened, and no endpoint could be opened on a host without IPv6.
+- `SmtpCommandFactory.CreateAuth` was not virtual.
+
 ## v11.1.0
 
 - Added: Configuration option to define the maximum allowed message size.

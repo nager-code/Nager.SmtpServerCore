@@ -64,15 +64,14 @@ serviceProvider.Add(new SampleUserAuthenticator());
 var smtpServer = new SmtpServer(options, serviceProvider);
 await smtpServer.StartAsync(CancellationToken.None);
 
-// to create an X509Certificate for testing you need to run MAKECERT.EXE and then PVK2PFX.EXE
-// http://www.digitallycreated.net/Blog/38/using-makecert-to-create-certificates-for-development
 static X509Certificate2 CreateCertificate()
 {
-    var certificate = File.ReadAllBytes(@"Certificate.pfx");
-
-    return new X509Certificate2(certificate, "P@ssw0rd");
+    return X509CertificateLoader.LoadPkcs12FromFile("Certificate.pfx", "P@ssw0rd");
 }
 ```
+
+An instance that is added to the service provider is used for every session and is never disposed by the server.
+Add a factory (`IMessageStoreFactory`, `IMailboxFilterFactory`, `IUserAuthenticatorFactory`) when every session needs its own instance, the server disposes an instance that a factory created.
 
 ```cs
 public class SampleMessageStore : MessageStore
@@ -98,43 +97,46 @@ public class SampleMessageStore : MessageStore
 ```
 
 ```cs
-public class SampleMailboxFilter : IMailboxFilter, IMailboxFilterFactory
+public class SampleMailboxFilter : MailboxFilter
 {
-    public Task<MailboxFilterResult> CanAcceptFromAsync(ISessionContext context, IMailbox @from, int size, CancellationToken cancellationToken)
+    public override Task<bool> CanAcceptFromAsync(ISessionContext context, IMailbox @from, int size, CancellationToken cancellationToken)
     {
-        if (string.Equals(@from.Host, "test.com"))
-        {
-            return Task.FromResult(MailboxFilterResult.Yes);
-        }
-
-        return Task.FromResult(MailboxFilterResult.NoPermanently);
+        // return false to reject the sender with "550 mailbox unavailable",
+        // throw an SmtpResponseException to send another reply
+        return Task.FromResult(string.Equals(@from.Host, "test.com", StringComparison.OrdinalIgnoreCase));
     }
 
-    public Task<MailboxFilterResult> CanDeliverToAsync(ISessionContext context, IMailbox to, IMailbox @from, CancellationToken cancellationToken)
+    public override Task<bool> CanDeliverToAsync(ISessionContext context, IMailbox to, IMailbox @from, CancellationToken cancellationToken)
     {
-        return Task.FromResult(MailboxFilterResult.Yes);
-    }
-
-    public IMailboxFilter CreateInstance(ISessionContext context)
-    {
-        return new SampleMailboxFilter();
+        return Task.FromResult(true);
     }
 }
 ```
 
 ```cs
-public class SampleUserAuthenticator : IUserAuthenticator, IUserAuthenticatorFactory
+public class SampleUserAuthenticator : UserAuthenticator
 {
-    public Task<bool> AuthenticateAsync(ISessionContext context, string user, string password, CancellationToken cancellationToken)
+    public override Task<bool> AuthenticateAsync(ISessionContext context, string user, string password, CancellationToken cancellationToken)
     {
-        Console.WriteLine("User={0} Password={1}", user, password);
-
-        return Task.FromResult(user.Length > 4);
-    }
-
-    public IUserAuthenticator CreateInstance(ISessionContext context)
-    {
-        return new SampleUserAuthenticator();
+        // verify the credentials against your user store, never write a password to a log
+        return Task.FromResult(user == "user" && password == "password");
     }
 }
 ```
+
+When one of these services throws an exception, the client gets a reply that the request failed (`451`, `454` or `554`) and the exception is reported through `ISessionContext.ResponseException`:
+
+```cs
+smtpServer.SessionCreated += (sender, args) =>
+{
+    args.Context.ResponseException += (_, e) => Console.WriteLine(e.Exception.InnerException ?? e.Exception);
+};
+```
+
+## 🔒 Security defaults
+
+- **TLS**: an endpoint that is marked as secure needs a certificate, building it without one throws. TLS 1.2 and TLS 1.3 are enabled, use `SupportedSslProtocols` to change that.
+- **Authentication**: AUTH is only offered once a user authenticator has been added, and only on a secure connection unless `AllowUnsecureAuthentication` is set. `UserAuthenticator.Default` accepts every password and is meant for tests.
+- **Message size**: a message may have 25 MB, see `MaxMessageSize`.
+- **Line endings**: a message that contains a CR or LF outside of a CRLF is rejected, because such a message can hide a second message (SMTP smuggling). `AllowBareNewlines` turns the check off.
+- **Limits**: `MaxConcurrentSessions` (100), `MaxRcptToCount` (10), `MaxAuthenticationAttempts` (3), `MaxRetryCount` (5), `CommandWaitTimeout` (5 minutes) and the `SessionTimeout` of an endpoint (2 minutes) limit what a single client can use.
