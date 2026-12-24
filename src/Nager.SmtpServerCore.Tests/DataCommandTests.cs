@@ -205,6 +205,21 @@ namespace Nager.SmtpServerCore.Tests
             Assert.DoesNotContain("554", smtp.ServerOutput);
         }
 
+        [Fact]
+        public async Task StoreThatReturnsNoResponse_RepliesWith554()
+        {
+            var smtp = SmtpTestSession.Create(Message + EndOfData, new NullResponseMessageStore());
+            var reported = new List<SmtpResponseException>();
+            smtp.Context.ResponseException += (_, args) => reported.Add(args.Exception);
+
+            var successful = await smtp.ExecuteDataCommandAsync();
+
+            // the client must get a reply, otherwise it waits until it runs into a timeout
+            Assert.False(successful);
+            Assert.Contains("\r\n554 ", smtp.ServerOutput);
+            Assert.IsType<InvalidOperationException>(Assert.Single(reported).InnerException);
+        }
+
         // ----- test infrastructure -----
 
         static SmtpResponseException Reject(SmtpReplyCode code, string message)

@@ -46,6 +46,7 @@ namespace Nager.SmtpServerCore.Protocol
                 using var container = context.ServiceProvider.GetService<IMessageStoreFactory, IMessageStore>(context, MessageStore.Default);
 
                 SmtpResponse response = null;
+                var received = false;
 
                 await context.Pipe.Input.ReadDotBlockAsync(
                     async buffer =>
@@ -55,16 +56,24 @@ namespace Nager.SmtpServerCore.Protocol
                             throw new SmtpResponseException(BareNewlineNotAllowed);
                         }
 
+                        received = true;
+
                         // ReSharper disable once AccessToDisposedClosure
                         response = await container.Instance.SaveAsync(context, context.Transaction, buffer, cancellationToken).ConfigureAwait(false);
                     },
                     context.ServerOptions.MaxMessageSizeOptions,
                     cancellationToken).ConfigureAwait(false);
 
-                if (response == null)
+                if (received == false)
                 {
                     // the connection has been closed before the end of the message
                     return false;
+                }
+
+                if (response == null)
+                {
+                    // the client is waiting for a reply, it is handled like any other failure of the store
+                    throw new InvalidOperationException("The message store did not return a response.");
                 }
 
                 await context.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
