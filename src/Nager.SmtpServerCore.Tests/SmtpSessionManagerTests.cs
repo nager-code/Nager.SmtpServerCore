@@ -36,7 +36,9 @@ namespace Nager.SmtpServerCore.Tests
 
             Assert.False(waiting.Faulted.IsCompleted, $"the session must not fault: {waiting.FaultDescription}");
             Assert.True(waiting.Cancelled.IsCompleted, "SessionCancelled was not raised for the waiting session");
-            Assert.True(waiting.IsDisposed, "the pipe (and therefore the TCP connection) of the waiting session was not disposed");
+
+            // the event is raised before the connection is closed
+            Assert.True(await CompletesWithinTimeout(waiting.Disposed), "the pipe (and therefore the TCP connection) of the waiting session was not disposed");
 
             occupant.Disconnect();
         }
@@ -53,7 +55,7 @@ namespace Nager.SmtpServerCore.Tests
             var second = server.Connect(TestContext.Current.CancellationToken);
 
             Assert.True(await CompletesWithinTimeout(second.Created), "the slot of the completed session was not released");
-            Assert.True(first.IsDisposed);
+            Assert.True(await CompletesWithinTimeout(first.Disposed), "the pipe of the completed session was not disposed");
 
             second.Disconnect();
         }
@@ -146,7 +148,8 @@ namespace Nager.SmtpServerCore.Tests
             /// <summary>Completes with the exception when the server raised SessionFaulted for this client.</summary>
             public Task<Exception> Faulted => _faulted.Task;
 
-            public bool IsDisposed => _pipe.IsDisposed;
+            /// <summary>Completes when the server disposed the pipe of this client.</summary>
+            public Task Disposed => _pipe.Disposed;
 
             public string? FaultDescription => Faulted.IsCompletedSuccessfully ? Faulted.Result.ToString() : null;
 
@@ -180,7 +183,9 @@ namespace Nager.SmtpServerCore.Tests
 
             public SslProtocols SslProtocol => SslProtocols.None;
 
-            public bool IsDisposed { get; private set; }
+            readonly TaskCompletionSource<bool> _disposed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public Task Disposed => _disposed.Task;
 
             public Task UpgradeAsync(X509Certificate certificate, SslProtocols protocols, CancellationToken cancellationToken = default)
             {
@@ -194,7 +199,7 @@ namespace Nager.SmtpServerCore.Tests
 
             public void Dispose()
             {
-                IsDisposed = true;
+                _disposed.TrySetResult(true);
             }
         }
     }
