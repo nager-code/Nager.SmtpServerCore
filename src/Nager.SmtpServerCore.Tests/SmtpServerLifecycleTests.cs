@@ -204,13 +204,21 @@ namespace Nager.SmtpServerCore.Tests
 
             try
             {
-                using var slowClient = await server.ConnectAsync();
-                using var otherClient = await server.ConnectAsync();
+                using var firstClient = await server.ConnectAsync();
+                using var secondClient = await server.ConnectAsync();
 
-                // the handler ran on the loop that accepts the connections, nobody else was served until it returned
-                var greeting = await otherClient.ReadReplyAsync(WaitTimeout);
+                // the handler ran on the loop that accepts the connections, nobody else was served until it returned.
+                // The sessions start in no particular order: the handler of one of them is waiting, the other one is served.
+                var first = firstClient.ReadReplyAsync(WaitTimeout);
+                var second = secondClient.ReadReplyAsync(WaitTimeout);
+                var served = await Task.WhenAny(first, second);
 
-                Assert.StartsWith("220 ", greeting);
+                Assert.StartsWith("220 ", await served);
+
+                // the session that had to wait for its handler is served as soon as the handler returns
+                releaseHandler.Set();
+
+                Assert.StartsWith("220 ", await (served == first ? second : first));
             }
             finally
             {
