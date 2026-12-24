@@ -17,12 +17,12 @@ namespace Nager.SmtpServerCore.Net
         /// <summary>
         /// Raised when an endpoint has been started.
         /// </summary>
-        public event EventHandler<EndpointEventArgs> EndpointStarted;
+        public event EventHandler<EndpointEventArgs>? EndpointStarted;
 
         /// <summary>
         /// Raised when an endpoint has been stopped.
         /// </summary>
-        public event EventHandler<EndpointEventArgs> EndpointStopped;
+        public event EventHandler<EndpointEventArgs>? EndpointStopped;
 
         /// <inheritdoc />
         public virtual IEndpointListener CreateListener(IEndpointDefinition endpointDefinition)

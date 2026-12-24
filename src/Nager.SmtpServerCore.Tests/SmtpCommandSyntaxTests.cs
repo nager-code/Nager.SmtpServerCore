@@ -21,7 +21,15 @@ namespace Nager.SmtpServerCore.Tests
     public sealed class SmtpCommandSyntaxTests
     {
         static bool TryMake(ReadOnlySequence<byte> buffer, out SmtpCommand command, out SmtpResponse errorResponse)
-            => new SmtpParser(new SmtpCommandFactory()).TryMake(ref buffer, out command, out errorResponse);
+        {
+            var successful = new SmtpParser(new SmtpCommandFactory()).TryMake(ref buffer, out var made, out var response);
+
+            // the tests check which of the two is null
+            command = made!;
+            errorResponse = response!;
+
+            return successful;
+        }
 
         static bool TryMake(string line, out SmtpCommand command, out SmtpResponse errorResponse)
             => TryMake(new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(line)), out command, out errorResponse);

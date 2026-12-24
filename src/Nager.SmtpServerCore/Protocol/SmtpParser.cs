@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace Nager.SmtpServerCore.Protocol
@@ -35,7 +36,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="command">The command that is defined within the buffer.</param>
         /// <param name="errorResponse">The error that indicates why the command could not be made.</param>
         /// <returns>Returns true if a command could be made, false if not.</returns>
-        public bool TryMake(ref ReadOnlySequence<byte> buffer, out SmtpCommand command, out SmtpResponse errorResponse)
+        public bool TryMake(ref ReadOnlySequence<byte> buffer, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             if (buffer.IsSingleSegment)
             {
@@ -58,7 +59,7 @@ namespace Nager.SmtpServerCore.Protocol
             }
         }
 
-        bool TryMake(ReadOnlySpan<byte> line, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMake(ReadOnlySpan<byte> line, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             // a line ends with CRLF only, a single CR or LF must not smuggle a second command into the line
             if (ContainsControlCharacter(line))
@@ -146,7 +147,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make a HELO command: "HELO" SP Domain
         /// </summary>
-        bool TryMakeHelo(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeHelo(ReadOnlySpan<byte> line, int position, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             // according to RFC5321 the HELO command should only accept the Domain
             // and not the address literal, however some mail clients will send the
@@ -168,7 +169,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make an EHLO command: "EHLO" SP ( Domain / address-literal )
         /// </summary>
-        bool TryMakeEhlo(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeEhlo(ReadOnlySpan<byte> line, int position, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             if (TryReadDomainOrAddress(line, position, true, out var domainOrAddress) == false)
             {
@@ -192,7 +193,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="removeBrackets">true to return an address literal without its brackets.</param>
         /// <param name="domainOrAddress">The domain or the address that has been read.</param>
         /// <returns>true if a domain or an address has been read, false if not.</returns>
-        static bool TryReadDomainOrAddress(ReadOnlySpan<byte> line, int position, bool removeBrackets, out string domainOrAddress)
+        static bool TryReadDomainOrAddress(ReadOnlySpan<byte> line, int position, bool removeBrackets, [NotNullWhen(true)] out string? domainOrAddress)
         {
             SmtpSyntax.SkipWhiteSpace(line, ref position);
 
@@ -224,7 +225,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make a MAIL command: "MAIL FROM:" Reverse-path [SP Mail-parameters]
         /// </summary>
-        bool TryMakeMail(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeMail(ReadOnlySpan<byte> line, int position, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             command = null;
 
@@ -266,7 +267,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make a RCPT command: "RCPT TO:" ( "&lt;Postmaster&gt;" / Forward-path ) [SP Rcpt-parameters]
         /// </summary>
-        bool TryMakeRcpt(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeRcpt(ReadOnlySpan<byte> line, int position, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             command = null;
 
@@ -308,7 +309,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make a DATA command.
         /// </summary>
-        bool TryMakeData(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeData(ReadOnlySpan<byte> line, int position, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             if (HasNoParameter(line, position, out errorResponse) == false)
             {
@@ -325,7 +326,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make a QUIT command.
         /// </summary>
-        bool TryMakeQuit(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeQuit(ReadOnlySpan<byte> line, int position, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             if (HasNoParameter(line, position, out errorResponse) == false)
             {
@@ -342,7 +343,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make a RSET command.
         /// </summary>
-        bool TryMakeRset(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeRset(ReadOnlySpan<byte> line, int position, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             if (HasNoParameter(line, position, out errorResponse) == false)
             {
@@ -359,7 +360,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make a STARTTLS command.
         /// </summary>
-        bool TryMakeStartTls(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeStartTls(ReadOnlySpan<byte> line, int position, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             if (HasNoParameter(line, position, out errorResponse) == false)
             {
@@ -376,7 +377,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Returns a value indicating whether nothing follows the name of a command that has no parameter.
         /// </summary>
-        static bool HasNoParameter(ReadOnlySpan<byte> line, int position, out SmtpResponse errorResponse)
+        static bool HasNoParameter(ReadOnlySpan<byte> line, int position, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             errorResponse = SmtpSyntax.IsEnd(line, position) ? null : SmtpResponse.SyntaxError;
 
@@ -386,7 +387,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make a NOOP command: "NOOP" [ SP String ]
         /// </summary>
-        bool TryMakeNoop(out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeNoop([NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             // NOOP can be followed by a text that has no meaning (RFC 5321 section 4.1.1.9)
             command = _smtpCommandFactory.CreateNoop();
@@ -398,7 +399,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make an AUTH command: "AUTH" SP sasl-mech [SP initial-response]
         /// </summary>
-        bool TryMakeAuth(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeAuth(ReadOnlySpan<byte> line, int position, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             command = null;
 

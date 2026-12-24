@@ -28,7 +28,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="address">The Mailbox address that the message is from.</param>
         /// <param name="parameters">The optional parameters for the message.</param>
         /// <returns>The MAIL command.</returns>
-        SmtpCommand CreateMail(IMailbox address, IReadOnlyDictionary<string, string> parameters);
+        SmtpCommand CreateMail(IMailbox address, IReadOnlyDictionary<string, string?> parameters);
 
         /// <summary>
         /// Create a RCPT command.
@@ -73,6 +73,6 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="method">The authentication method.</param>
         /// <param name="parameter">The authentication parameter.</param>
         /// <returns>The AUTH command.</returns>
-        SmtpCommand CreateAuth(AuthenticationMethod method, string parameter);
+        SmtpCommand CreateAuth(AuthenticationMethod method, string? parameter);
     }
 }

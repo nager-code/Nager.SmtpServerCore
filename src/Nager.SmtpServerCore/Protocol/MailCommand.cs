@@ -26,7 +26,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// </summary>
         /// <param name="address">The address.</param>
         /// <param name="parameters">The list of extended (ESMTP) parameters.</param>
-        public MailCommand(IMailbox address, IReadOnlyDictionary<string, string> parameters) : base(Command)
+        public MailCommand(IMailbox address, IReadOnlyDictionary<string, string?> parameters) : base(Command)
         {
             Address = address;
             Parameters = parameters;
@@ -126,6 +126,6 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// The list of extended mail parameters.
         /// </summary>
-        public IReadOnlyDictionary<string, string> Parameters { get; }
+        public IReadOnlyDictionary<string, string?> Parameters { get; }
     }
 }

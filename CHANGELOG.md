@@ -21,6 +21,10 @@
 - The method of AUTH has to be followed by whitespace, `AUTH PLAIN=...` or `AUTH LOGIN;` were accepted and are answered with `504`. A text behind the initial response was ignored and is rejected with `501`. More than one whitespace character in front of the initial response is accepted.
 - The library no longer makes its internals visible to an assembly named `SampleApp`.
 
+### Changed
+
+- The library is annotated for nullable reference types. What can be null says so: `ISmtpServerOptions.ServerName` and `CustomSmtpGreeting`, `IEndpointDefinition.CertificateFactory`, `AuthenticationContext.User`, `SmtpResponse.Message`, `AuthCommand.Parameter`, the result of `AsAddress` (an empty mailbox has no address) and the value of a MAIL parameter that has no value (`IReadOnlyDictionary<string, string?>`). `SmtpParser.TryMake` tells the compiler which of its two results is set. A project with nullable reference types enabled gets warnings where it does not handle these cases.
+
 ### Removed
 
 - The library targets .NET 10 only. The build for .NET Standard 2.1 has been removed, with it the support for .NET 8 and .NET 9, which are out of support since November 2026, and for older runtimes.

@@ -11,16 +11,16 @@ namespace Nager.SmtpServerCore
         public Guid SessionId { get; private set; }
 
         /// <inheritdoc />
-        public event EventHandler<SmtpCommandEventArgs> CommandExecuting;
+        public event EventHandler<SmtpCommandEventArgs>? CommandExecuting;
 
         /// <inheritdoc />
-        public event EventHandler<SmtpCommandEventArgs> CommandExecuted;
+        public event EventHandler<SmtpCommandEventArgs>? CommandExecuted;
 
         /// <inheritdoc />
-        public event EventHandler<SmtpResponseExceptionEventArgs> ResponseException;
+        public event EventHandler<SmtpResponseExceptionEventArgs>? ResponseException;
 
         /// <inheritdoc />
-        public event EventHandler<EventArgs> SessionAuthenticated;
+        public event EventHandler<EventArgs>? SessionAuthenticated;
 
         /// <summary>
         /// Constructor.
@@ -83,7 +83,8 @@ namespace Nager.SmtpServerCore
         public IEndpointDefinition EndpointDefinition { get; }
 
         /// <inheritdoc />
-        public ISecurableDuplexPipe Pipe { get; internal set; }
+        // it is set as soon as the connection has been accepted, a session is only started with a pipe
+        public ISecurableDuplexPipe Pipe { get; internal set; } = null!;
 
         /// <summary>
         /// Gets the current transaction.

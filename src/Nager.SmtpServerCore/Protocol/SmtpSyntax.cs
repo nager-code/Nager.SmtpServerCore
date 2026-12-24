@@ -1,6 +1,7 @@
 ﻿using Nager.SmtpServerCore.Mail;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace Nager.SmtpServerCore.Protocol
@@ -614,7 +615,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="position">The position to read from.</param>
         /// <param name="mailbox">The mailbox that has been read.</param>
         /// <returns>true if a mailbox has been read, false if not.</returns>
-        internal static bool TryReadMailbox(ReadOnlySpan<byte> line, ref int position, out IMailbox mailbox)
+        internal static bool TryReadMailbox(ReadOnlySpan<byte> line, ref int position, [NotNullWhen(true)] out IMailbox? mailbox)
         {
             mailbox = null;
 
@@ -714,7 +715,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="position">The position to read from.</param>
         /// <param name="mailbox">The mailbox of the path.</param>
         /// <returns>true if a path has been read, false if not.</returns>
-        internal static bool TryReadPath(ReadOnlySpan<byte> line, ref int position, out IMailbox mailbox)
+        internal static bool TryReadPath(ReadOnlySpan<byte> line, ref int position, [NotNullWhen(true)] out IMailbox? mailbox)
         {
             mailbox = null;
 
@@ -756,7 +757,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="position">The position to read from.</param>
         /// <param name="mailbox">The mailbox of the postmaster, its user is written the way the client wrote it and it has no host.</param>
         /// <returns>true if the path has been read, false if not.</returns>
-        internal static bool TryReadPostmasterPath(ReadOnlySpan<byte> line, ref int position, out IMailbox mailbox)
+        internal static bool TryReadPostmasterPath(ReadOnlySpan<byte> line, ref int position, [NotNullWhen(true)] out IMailbox? mailbox)
         {
             mailbox = null;
 
@@ -789,7 +790,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="position">The position to read from.</param>
         /// <param name="mailbox">The mailbox of the path, the empty mailbox for an empty path.</param>
         /// <returns>true if a path has been read, false if not.</returns>
-        internal static bool TryReadReversePath(ReadOnlySpan<byte> line, ref int position, out IMailbox mailbox)
+        internal static bool TryReadReversePath(ReadOnlySpan<byte> line, ref int position, [NotNullWhen(true)] out IMailbox? mailbox)
         {
             if (TryReadPath(line, ref position, out mailbox))
             {
@@ -826,11 +827,11 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="position">The position to read from.</param>
         /// <param name="parameters">The parameters that have been read, the value of a parameter without a value is null.</param>
         /// <returns>true if nothing but valid parameters follow, false if not.</returns>
-        internal static bool TryReadParameters(ReadOnlySpan<byte> line, ref int position, out IReadOnlyDictionary<string, string> parameters)
+        internal static bool TryReadParameters(ReadOnlySpan<byte> line, ref int position, [NotNullWhen(true)] out IReadOnlyDictionary<string, string?>? parameters)
         {
             parameters = null;
 
-            var dictionary = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var dictionary = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
             var current = position;
 
             SkipWhiteSpace(line, ref current);
@@ -845,7 +846,7 @@ namespace Nager.SmtpServerCore.Protocol
                 }
 
                 var keyword = Encoding.ASCII.GetString(line.Slice(start, current - start));
-                string value = null;
+                string? value = null;
 
                 if (current < line.Length && IsWhiteSpace(line[current]) == false)
                 {
@@ -898,7 +899,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="position">The position to read from.</param>
         /// <param name="value">The value that has been read.</param>
         /// <returns>true if a value has been read, false if not.</returns>
-        static bool TryReadParameterValue(ReadOnlySpan<byte> line, ref int position, out string value)
+        static bool TryReadParameterValue(ReadOnlySpan<byte> line, ref int position, [NotNullWhen(true)] out string? value)
         {
             var current = position;
 

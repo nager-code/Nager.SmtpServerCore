@@ -32,7 +32,7 @@ namespace Nager.SmtpServerCore.Mail
         /// </summary>
         /// <param name="mailbox">The mailbox to perform the operation on.</param>
         /// <returns>The address string that represents the mailbox.</returns>
-        public static string AsAddress(this IMailbox mailbox)
+        public static string? AsAddress(this IMailbox mailbox)
         {
             if (mailbox == null)
             {

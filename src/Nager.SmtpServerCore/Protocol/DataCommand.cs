@@ -45,7 +45,7 @@ namespace Nager.SmtpServerCore.Protocol
             {
                 using var container = context.ServiceProvider.GetService<IMessageStoreFactory, IMessageStore>(context, MessageStore.Default);
 
-                SmtpResponse response = null;
+                SmtpResponse? response = null;
                 var received = false;
 
                 await context.Pipe.Input.ReadDotBlockAsync(

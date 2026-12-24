@@ -37,7 +37,7 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Gets the Server Certificate factory to use when starting a TLS session.
         /// </summary>
-        ICertificateFactory CertificateFactory { get; }
+        ICertificateFactory? CertificateFactory { get; }
 
         /// <summary>
         /// The supported SSL protocols, TLS 1.2 and TLS 1.3 by default.

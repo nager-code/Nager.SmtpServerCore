@@ -16,22 +16,22 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Raised when a session has been created.
         /// </summary>
-        public event EventHandler<SessionEventArgs> SessionCreated;
+        public event EventHandler<SessionEventArgs>? SessionCreated;
 
         /// <summary>
         /// Raised when a session has completed.
         /// </summary>
-        public event EventHandler<SessionEventArgs> SessionCompleted;
+        public event EventHandler<SessionEventArgs>? SessionCompleted;
 
         /// <summary>
         /// Raised when a session has faulted.
         /// </summary>
-        public event EventHandler<SessionFaultedEventArgs> SessionFaulted;
+        public event EventHandler<SessionFaultedEventArgs>? SessionFaulted;
 
         /// <summary>
         /// Raised when a session has been cancelled through the cancellation token.
         /// </summary>
-        public event EventHandler<SessionEventArgs> SessionCancelled;
+        public event EventHandler<SessionEventArgs>? SessionCancelled;
 
         readonly ISmtpServerOptions _options;
         readonly IServiceProvider _serviceProvider;

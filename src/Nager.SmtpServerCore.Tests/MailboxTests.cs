@@ -67,7 +67,7 @@ namespace Nager.SmtpServerCore.Tests
 
             Assert.Equal("Postmaster", mailbox.User);
             Assert.Equal(string.Empty, mailbox.Host);
-            Assert.Equal("Postmaster", new Mailbox(mailbox.AsAddress()).AsAddress());
+            Assert.Equal("Postmaster", new Mailbox(mailbox.AsAddress()!).AsAddress());
         }
 
         [Fact]
@@ -90,7 +90,7 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("", "\"\"@example.com")]
         public void AsAddress_QuotesTheUserOnlyWhenRequired(string user, string address)
         {
-            Assert.Equal(address, new Mailbox(user, "example.com").AsAddress());
+            Assert.Equal(address, new Mailbox(user, "example.com").AsAddress()!);
         }
 
         [Theory]
@@ -102,7 +102,7 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("ends with a backslash\\")]
         public void AsAddress_CanBeConvertedBackToTheSameMailbox(string user)
         {
-            var mailbox = new Mailbox(new Mailbox(user, "example.com").AsAddress());
+            var mailbox = new Mailbox(new Mailbox(user, "example.com").AsAddress()!);
 
             Assert.Equal(user, mailbox.User);
             Assert.Equal("example.com", mailbox.Host);
@@ -113,7 +113,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             var received = ParseRecipient("\"victim@evil.test\"@example.com");
 
-            var mailbox = new Mailbox(received.AsAddress());
+            var mailbox = new Mailbox(received.AsAddress()!);
 
             Assert.Equal("victim@evil.test", mailbox.User);
             Assert.Equal("example.com", mailbox.Host);

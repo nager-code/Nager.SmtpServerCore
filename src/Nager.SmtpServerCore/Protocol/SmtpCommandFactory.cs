@@ -21,7 +21,7 @@ namespace Nager.SmtpServerCore.Protocol
         }
 
         /// <inheritdoc />
-        public virtual SmtpCommand CreateMail(IMailbox address, IReadOnlyDictionary<string, string> parameters)
+        public virtual SmtpCommand CreateMail(IMailbox address, IReadOnlyDictionary<string, string?> parameters)
         {
             return new MailCommand(address, parameters);
         }
@@ -63,7 +63,7 @@ namespace Nager.SmtpServerCore.Protocol
         }
 
         /// <inheritdoc />
-        public virtual SmtpCommand CreateAuth(AuthenticationMethod method, string parameter)
+        public virtual SmtpCommand CreateAuth(AuthenticationMethod method, string? parameter)
         {
             return new AuthCommand(method, parameter);
         }

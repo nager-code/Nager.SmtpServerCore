@@ -172,7 +172,8 @@ namespace Nager.SmtpServerCore
 
             public SmtpSessionContext SessionContext { get; }
 
-            public Task CompletionTask { get; set; }
+            // a session that has not been started has nothing to wait for
+            public Task CompletionTask { get; set; } = Task.CompletedTask;
         }
     }
 }

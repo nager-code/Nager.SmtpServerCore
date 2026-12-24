@@ -171,7 +171,8 @@ namespace Nager.SmtpServerCore
         internal sealed class EndpointDefinition : IEndpointDefinition
         {
             /// <inheritdoc />
-            public IPEndPoint Endpoint { get; set; }
+            // it is set with Port or Endpoint, the server does not start with an endpoint that has no address
+            public IPEndPoint Endpoint { get; set; } = null!;
 
             /// <inheritdoc />
             public bool IsSecure { get; set; }
@@ -186,7 +187,7 @@ namespace Nager.SmtpServerCore
             public TimeSpan SessionTimeout { get; set; }
 
             /// <inheritdoc />
-            public ICertificateFactory CertificateFactory { get; set; }
+            public ICertificateFactory? CertificateFactory { get; set; }
 
             /// <inheritdoc />
             public SslProtocols SupportedSslProtocols { get; set; }

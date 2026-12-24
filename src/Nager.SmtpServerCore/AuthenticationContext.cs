@@ -31,7 +31,7 @@
         /// <summary>
         /// The name of the user that was authenticated.
         /// </summary>
-        public string User { get; }
+        public string? User { get; }
 
         /// <summary>
         /// Returns a value indicating whether or nor the current session is authenticated.

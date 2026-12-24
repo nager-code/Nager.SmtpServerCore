@@ -16,14 +16,14 @@ namespace Nager.SmtpServerCore.ComponentModel
         /// </summary>
         public static readonly IServiceProvider Default = new ServiceProvider();
 
-        IEndpointListenerFactory _endpointListenerFactory;
-        IUserAuthenticatorFactory _userAuthenticatorFactory;
-        IUserAuthenticator _userAuthenticator;
-        ISmtpCommandFactory _smtpCommandFactory;
-        IMailboxFilterFactory _mailboxFilterFactory;
-        IMailboxFilter _mailboxFilter;
-        IMessageStoreFactory _messageStoreFactory;
-        IMessageStore _messageStore;
+        IEndpointListenerFactory? _endpointListenerFactory;
+        IUserAuthenticatorFactory? _userAuthenticatorFactory;
+        IUserAuthenticator? _userAuthenticator;
+        ISmtpCommandFactory? _smtpCommandFactory;
+        IMailboxFilterFactory? _mailboxFilterFactory;
+        IMailboxFilter? _mailboxFilter;
+        IMessageStoreFactory? _messageStoreFactory;
+        IMessageStore? _messageStore;
 
         /// <summary>
         /// Service Provider
@@ -128,7 +128,7 @@ namespace Nager.SmtpServerCore.ComponentModel
         /// </summary>
         /// <param name="serviceType">An object that specifies the type of service object to get.</param>
         /// <returns>A service object of type <paramref name="serviceType">serviceType</paramref>.   -or-  null if there is no service object of type <paramref name="serviceType">serviceType</paramref>.</returns>
-        public object GetService(Type serviceType)
+        public object? GetService(Type serviceType)
         {
             if (serviceType == typeof(IEndpointListenerFactory))
             {

@@ -20,7 +20,7 @@ namespace Nager.SmtpServerCore.Tests
     public sealed class SmtpStateMachineTests
     {
         static readonly IMailbox Mailbox = new Mailbox("user@example.com");
-        static readonly IReadOnlyDictionary<string, string> NoParameters = new Dictionary<string, string>();
+        static readonly IReadOnlyDictionary<string, string?> NoParameters = new Dictionary<string, string?>();
 
         static SmtpCommand Ehlo => new EhloCommand("client");
         static SmtpCommand Helo => new HeloCommand("client");
@@ -97,7 +97,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             var (stateMachine, _) = Create();
 
-            stateMachine.TryAccept(Mail, out var errorResponse);
+            Assert.False(stateMachine.TryAccept(Mail, out var errorResponse));
 
             Assert.Contains("EHLO", errorResponse.Message);
             Assert.Contains("HELO", errorResponse.Message);

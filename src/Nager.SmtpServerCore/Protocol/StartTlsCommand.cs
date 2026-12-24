@@ -1,5 +1,6 @@
 ﻿using Nager.SmtpServerCore.Authentication;
 using Nager.SmtpServerCore.IO;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -31,7 +32,11 @@ namespace Nager.SmtpServerCore.Protocol
         {
             await context.Pipe.Output.WriteReplyAsync(SmtpResponse.ServiceReady, cancellationToken).ConfigureAwait(false);
 
-            var certificate = context.EndpointDefinition.CertificateFactory.GetServerCertificate(context);
+            // STARTTLS is only accepted when the endpoint has a certificate
+            var certificateFactory = context.EndpointDefinition.CertificateFactory
+                ?? throw new InvalidOperationException($"The endpoint {context.EndpointDefinition.Endpoint} has no certificate.");
+
+            var certificate = certificateFactory.GetServerCertificate(context);
 
             var protocols = context.EndpointDefinition.SupportedSslProtocols;
 

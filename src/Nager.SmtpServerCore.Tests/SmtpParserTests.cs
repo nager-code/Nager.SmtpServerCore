@@ -20,7 +20,13 @@ namespace Nager.SmtpServerCore.Tests
         {
             var buffer = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(text));
 
-            return new SmtpParser(new SmtpCommandFactory()).TryMake(ref buffer, out command, out errorResponse);
+            var successful = new SmtpParser(new SmtpCommandFactory()).TryMake(ref buffer, out var made, out var response);
+
+            // the tests check which of the two is null
+            command = made!;
+            errorResponse = response!;
+
+            return successful;
         }
 
         /// <summary>
@@ -449,6 +455,7 @@ namespace Nager.SmtpServerCore.Tests
 
             // assert
             Assert.True(made);
+            Assert.NotNull(mailbox);
             Assert.Equal(line.Length, position);
             Assert.Equal(user, mailbox.User);
             Assert.Equal(host, mailbox.Host);
@@ -466,6 +473,7 @@ namespace Nager.SmtpServerCore.Tests
 
             // assert
             Assert.True(made);
+            Assert.NotNull(mailbox);
             Assert.Equal("cain.osullivan+plus", mailbox.User);
             Assert.Equal("gmail.com", mailbox.Host);
         }
@@ -504,6 +512,7 @@ namespace Nager.SmtpServerCore.Tests
 
             // assert
             Assert.True(made);
+            Assert.NotNull(mailbox);
             Assert.Equal(line.Length, position);
             Assert.Equal("cain.osullivan", mailbox.User);
             Assert.Equal("gmail.com", mailbox.Host);
@@ -521,6 +530,7 @@ namespace Nager.SmtpServerCore.Tests
 
             // assert
             Assert.True(made);
+            Assert.NotNull(mailbox);
             Assert.Equal(line.Length, position);
             Assert.Equal("cain.osullivan", mailbox.User);
             Assert.Equal("gmail.com", mailbox.Host);
@@ -561,10 +571,11 @@ namespace Nager.SmtpServerCore.Tests
             var position = 0;
 
             // act
-            var made = SmtpSyntax.TryReadParameters(line, ref position, out IReadOnlyDictionary<string, string> parameters);
+            var made = SmtpSyntax.TryReadParameters(line, ref position, out var parameters);
 
             // assert
             Assert.True(made);
+            Assert.NotNull(parameters);
             Assert.Equal(line.Length, position);
             Assert.Equal(4, parameters.Count);
             Assert.True(parameters.ContainsKey("SIZE"));

@@ -20,7 +20,7 @@ namespace Nager.SmtpServerCore.IO
 
             while (sequence.TryGet(ref position, out var memory))
             {
-                if (Start == null)
+                if (Start == null || End == null)
                 {
                     Start = new ByteArraySegment(memory);
                     End = Start;
@@ -34,11 +34,16 @@ namespace Nager.SmtpServerCore.IO
 
         internal ReadOnlySequence<byte> Build()
         {
+            if (Start == null || End == null)
+            {
+                return ReadOnlySequence<byte>.Empty;
+            }
+
             return new ReadOnlySequence<byte>(Start, 0, End, End.Memory.Length);
         }
 
-        internal ByteArraySegment Start { get; private set; }
+        internal ByteArraySegment? Start { get; private set; }
 
-        internal ByteArraySegment End { get; private set; }
+        internal ByteArraySegment? End { get; private set; }
     }
 }

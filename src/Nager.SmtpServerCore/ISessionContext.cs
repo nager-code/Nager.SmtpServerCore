@@ -17,22 +17,22 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Fired when a command is about to execute.
         /// </summary>
-        event EventHandler<SmtpCommandEventArgs> CommandExecuting;
+        event EventHandler<SmtpCommandEventArgs>? CommandExecuting;
 
         /// <summary>
         /// Fired when a command has finished executing.
         /// </summary>
-        event EventHandler<SmtpCommandEventArgs> CommandExecuted;
+        event EventHandler<SmtpCommandEventArgs>? CommandExecuted;
 
         /// <summary>
         /// Fired when a response exception has occured. 
         /// </summary>
-        event EventHandler<SmtpResponseExceptionEventArgs> ResponseException;
+        event EventHandler<SmtpResponseExceptionEventArgs>? ResponseException;
 
         /// <summary>
         /// Fired when the session has been authenticated.
         /// </summary>
-        event EventHandler<EventArgs> SessionAuthenticated;
+        event EventHandler<EventArgs>? SessionAuthenticated;
 
         /// <summary>
         /// The service provider instance. 

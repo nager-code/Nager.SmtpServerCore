@@ -276,7 +276,7 @@ namespace Nager.SmtpServerCore
         class SmtpServerOptions : ISmtpServerOptions
         {
             /// <inheritdoc/>
-            public IMaxMessageSizeOptions MaxMessageSizeOptions { get; set; }
+            public required IMaxMessageSizeOptions MaxMessageSizeOptions { get; set; }
 
             /// <inheritdoc/>
             public int MaxConcurrentSessions { get; set; }
@@ -291,10 +291,10 @@ namespace Nager.SmtpServerCore
             public int MaxAuthenticationAttempts { get; set; }
 
             /// <inheritdoc/>
-            public string ServerName { get; set; }
+            public string? ServerName { get; set; }
 
             /// <inheritdoc/>
-            internal List<IEndpointDefinition> Endpoints { get; set; }
+            internal required List<IEndpointDefinition> Endpoints { get; set; }
 
             /// <inheritdoc/>
             IReadOnlyList<IEndpointDefinition> ISmtpServerOptions.Endpoints => Endpoints;
@@ -309,7 +309,7 @@ namespace Nager.SmtpServerCore
             public bool AllowBareNewlines { get; set; }
 
             /// <inheritdoc/>
-            public Func<ISessionContext, string> CustomSmtpGreeting { get; set; }
+            public Func<ISessionContext, string>? CustomSmtpGreeting { get; set; }
         }
 
         #endregion

@@ -36,7 +36,7 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Gets the SMTP server name.
         /// </summary>
-        string ServerName { get; }
+        string? ServerName { get; }
 
         /// <summary>
         /// Gets the collection of endpoints to listen on.
@@ -67,6 +67,6 @@ namespace Nager.SmtpServerCore
         /// typically as the initial "220" response. The message can be dynamically generated based on the session context.
         /// If not set, a default greeting will be used (e.g., "220 mail.example.com ESMTP ready").
         /// </summary>
-        Func<ISessionContext, string> CustomSmtpGreeting { get; }
+        Func<ISessionContext, string>? CustomSmtpGreeting { get; }
     }
 }

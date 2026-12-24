@@ -54,7 +54,8 @@ namespace Nager.SmtpServerCore.Net
             }
 
             context.Properties.Add(LocalEndPointKey, _tcpListener.LocalEndpoint);
-            context.Properties.Add(RemoteEndPointKey, tcpClient.Client.RemoteEndPoint);
+            // a connection that has been accepted has a remote endpoint
+            context.Properties.Add(RemoteEndPointKey, tcpClient.Client.RemoteEndPoint!);
 
             var stream = tcpClient.GetStream();
 

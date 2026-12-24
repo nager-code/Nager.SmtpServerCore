@@ -12,7 +12,7 @@ namespace Nager.SmtpServerCore.IO
     internal sealed class SecurableDuplexPipe : ISecurableDuplexPipe
     {
         readonly Action _disposeAction;
-        Stream _stream;
+        Stream? _stream;
         bool _disposed;
 
         /// <summary>
@@ -38,6 +38,8 @@ namespace Nager.SmtpServerCore.IO
         /// <inheritdoc />
         public async Task UpgradeAsync(X509Certificate certificate, SslProtocols protocols, CancellationToken cancellationToken = default)
         {
+            ObjectDisposedException.ThrowIf(_stream == null, this);
+
             var sslStream = new SslStream(_stream, true);
 
             try

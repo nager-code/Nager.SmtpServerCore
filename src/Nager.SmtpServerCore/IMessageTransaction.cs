@@ -21,6 +21,6 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// The list of parameters that were supplied by the client.
         /// </summary>
-        IReadOnlyDictionary<string, string> Parameters { get; }
+        IReadOnlyDictionary<string, string?> Parameters { get; }
     }
 }

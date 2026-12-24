@@ -95,7 +95,7 @@
         /// </summary>
         /// <param name="replyCode">The reply code.</param>
         /// <param name="message">The reply message.</param>
-        public SmtpResponse(SmtpReplyCode replyCode, string message = null)
+        public SmtpResponse(SmtpReplyCode replyCode, string? message = null)
         {
             ReplyCode = replyCode;
             Message = message;
@@ -109,6 +109,6 @@
         /// <summary>
         /// Gets the response message.
         /// </summary>
-        public string Message { get; }
+        public string? Message { get; }
     }
 }

@@ -27,7 +27,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// </summary>
         /// <param name="method">The authentication method.</param>
         /// <param name="parameter">The authentication parameter.</param>
-        public AuthCommand(AuthenticationMethod method, string parameter) : base(Command)
+        public AuthCommand(AuthenticationMethod method, string? parameter) : base(Command)
         {
             Method = method;
             Parameter = parameter;
@@ -185,7 +185,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="challenge">The challenge to send.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The line that the client sent, null if the connection has been closed.</returns>
-        static async Task<string> ChallengeAsync(ISessionContext context, string challenge, CancellationToken cancellationToken)
+        static async Task<string?> ChallengeAsync(ISessionContext context, string challenge, CancellationToken cancellationToken)
         {
             await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ContinueWithAuth, challenge), cancellationToken).ConfigureAwait(false);
 
@@ -195,7 +195,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             try
             {
-                string line = null;
+                string? line = null;
 
                 await context.Pipe.Input.ReadLineAsync(
                     buffer =>
@@ -222,7 +222,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="base64">The Base64 encoded value, an empty string stands for an empty value.</param>
         /// <param name="value">The decoded value.</param>
         /// <returns>true if the value could be decoded, false if it is not valid Base64, e.g. the * that a client sends to cancel the authentication.</returns>
-        static bool TryDecodeBase64(string base64, out string value)
+        static bool TryDecodeBase64(string? base64, out string value)
         {
             value = string.Empty;
 
@@ -254,6 +254,6 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// The authentication parameter.
         /// </summary>
-        public string Parameter { get; }
+        public string? Parameter { get; }
     }
 }

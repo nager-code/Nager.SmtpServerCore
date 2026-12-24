@@ -1,4 +1,6 @@
 ﻿using Nager.SmtpServerCore.Protocol;
+using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 
 namespace Nager.SmtpServerCore.StateMachine
@@ -7,7 +9,7 @@ namespace Nager.SmtpServerCore.StateMachine
     {
         readonly SmtpSessionContext _context;
         SmtpState _state;
-        SmtpStateTransition _transition;
+        SmtpStateTransition? _transition;
 
         /// <summary>
         /// Constructor.
@@ -25,7 +27,7 @@ namespace Nager.SmtpServerCore.StateMachine
         /// <param name="command">The command to accept.</param>
         /// <param name="errorResponse">The error response to display if the command was not accepted.</param>
         /// <returns>true if the command could be accepted, false if not.</returns>
-        public bool TryAccept(SmtpCommand command, out SmtpResponse errorResponse)
+        public bool TryAccept(SmtpCommand command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
             errorResponse = null;
 
@@ -47,7 +49,9 @@ namespace Nager.SmtpServerCore.StateMachine
         /// <param name="context">The session context to use for accepting session based transitions.</param>
         public void Transition(SmtpSessionContext context)
         {
-            _state = SmtpStateTable.Shared[_transition.Transition(context)];
+            var transition = _transition ?? throw new InvalidOperationException("No command has been accepted.");
+
+            _state = SmtpStateTable.Shared[transition.Transition(context)];
         }
     }
 }

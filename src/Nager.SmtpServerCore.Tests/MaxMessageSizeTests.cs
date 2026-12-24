@@ -55,7 +55,7 @@ namespace Nager.SmtpServerCore.Tests
         public async Task Default_RejectsADeclaredSizeAboveTheLimit()
         {
             var (context, output) = CreateContext(new SmtpServerOptionsBuilder().ServerName("localhost").Build());
-            var parameters = new Dictionary<string, string> { { "SIZE", (SmtpServerOptionsBuilder.DefaultMaxMessageSize + 1L).ToString() } };
+            var parameters = new Dictionary<string, string?> { { "SIZE", (SmtpServerOptionsBuilder.DefaultMaxMessageSize + 1L).ToString() } };
 
             var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context, Cancellation);
 
@@ -69,7 +69,7 @@ namespace Nager.SmtpServerCore.Tests
         public async Task DeclaredSize_AboveTheRangeOfAnInteger_IsRejected(string size)
         {
             var (context, output) = CreateContext(new SmtpServerOptionsBuilder().ServerName("localhost").MaxMessageSize(1000).Build());
-            var parameters = new Dictionary<string, string> { { "SIZE", size } };
+            var parameters = new Dictionary<string, string?> { { "SIZE", size } };
 
             var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context, Cancellation);
 
@@ -84,7 +84,7 @@ namespace Nager.SmtpServerCore.Tests
         public async Task DeclaredSize_ThatIsNotANumber_IsRejected(string size)
         {
             var (context, output) = CreateContext(new SmtpServerOptionsBuilder().ServerName("localhost").MaxMessageSize(1000).Build());
-            var parameters = new Dictionary<string, string> { { "SIZE", size } };
+            var parameters = new Dictionary<string, string?> { { "SIZE", size } };
 
             var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context, Cancellation);
 

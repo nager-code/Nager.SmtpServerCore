@@ -16,16 +16,26 @@ namespace Nager.SmtpServerCore
         {
             From = null;
             To = new List<IMailbox>();
-            Parameters = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>());
+            Parameters = new ReadOnlyDictionary<string, string?>(new Dictionary<string, string?>());
         }
 
+        /// <summary>
+        /// Gets or sets the mailbox that is sending the message, null as long as no sender has been accepted.
+        /// </summary>
+        public IMailbox? From { get; set; }
+
         /// <inheritdoc />
-        public IMailbox From { get; set; }
+        // a message store is called after the sender has been accepted
+        IMailbox IMessageTransaction.From
+        {
+            get => From!;
+            set => From = value;
+        }
 
         /// <inheritdoc />
         public IList<IMailbox> To { get; private set; } = new List<IMailbox>();
 
         /// <inheritdoc />
-        public IReadOnlyDictionary<string, string> Parameters { get; set; } = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>());
+        public IReadOnlyDictionary<string, string?> Parameters { get; set; } = new ReadOnlyDictionary<string, string?>(new Dictionary<string, string?>());
     }
 }

@@ -6,12 +6,12 @@ namespace Nager.SmtpServerCore.Text
 {
     internal static class StringUtil
     {
-        internal static string Create(ReadOnlySequence<byte> sequence)
+        internal static string? Create(ReadOnlySequence<byte> sequence)
         {
             return Create(sequence, Encoding.ASCII);
         }
 
-        internal static string Create(ReadOnlySequence<byte> sequence, Encoding encoding)
+        internal static string? Create(ReadOnlySequence<byte> sequence, Encoding encoding)
         {
             if (sequence.Length == 0)
             {
