@@ -84,14 +84,14 @@ namespace Nager.SmtpServerCore.Storage
         /// <param name="from">The mailbox to test.</param>
         /// <param name="size">The estimated message size to accept.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>Returns true if the mailbox is accepted, false if not.</returns>
-        public override Task<bool> CanAcceptFromAsync(
+        /// <returns>The decision of the delegate.</returns>
+        public override Task<MailboxFilterResult> CanAcceptFromAsync(
             ISessionContext context,
             IMailbox @from,
-            int size,
+            long size,
             CancellationToken cancellationToken)
         {
-            return Task.FromResult(_canAcceptDelegate(context, @from));
+            return Task.FromResult(MailboxFilterResult.FromBoolean(_canAcceptDelegate(context, @from)));
         }
 
         /// <summary>
@@ -101,14 +101,14 @@ namespace Nager.SmtpServerCore.Storage
         /// <param name="to">The mailbox to test.</param>
         /// <param name="from">The sender's mailbox.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>Returns true if the mailbox can be delivered to, false if not.</returns>
-        public override Task<bool> CanDeliverToAsync(
+        /// <returns>The decision of the delegate.</returns>
+        public override Task<MailboxFilterResult> CanDeliverToAsync(
             ISessionContext context,
             IMailbox to,
             IMailbox @from,
             CancellationToken cancellationToken)
         {
-            return Task.FromResult(_canDeliverDelegate(context, to, @from));
+            return Task.FromResult(MailboxFilterResult.FromBoolean(_canDeliverDelegate(context, to, @from)));
         }
     }
 }

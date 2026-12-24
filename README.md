@@ -133,16 +133,21 @@ public class SampleMessageStore : MessageStore
 ```cs
 public class SampleMailboxFilter : MailboxFilter
 {
-    public override Task<bool> CanAcceptFromAsync(ISessionContext context, IMailbox @from, int size, CancellationToken cancellationToken)
+    public override Task<MailboxFilterResult> CanAcceptFromAsync(ISessionContext context, IMailbox @from, long size, CancellationToken cancellationToken)
     {
-        // return false to reject the sender with "550 mailbox unavailable",
-        // throw an SmtpResponseException to send another reply
-        return Task.FromResult(string.Equals(@from.Host, "test.com", StringComparison.OrdinalIgnoreCase));
+        // true accepts the sender, false rejects it with "550 mailbox unavailable"
+        return Task.FromResult<MailboxFilterResult>(string.Equals(@from.Host, "test.com", StringComparison.OrdinalIgnoreCase));
     }
 
-    public override Task<bool> CanDeliverToAsync(ISessionContext context, IMailbox to, IMailbox @from, CancellationToken cancellationToken)
+    public override Task<MailboxFilterResult> CanDeliverToAsync(ISessionContext context, IMailbox to, IMailbox @from, CancellationToken cancellationToken)
     {
-        return Task.FromResult(true);
+        if (to.User == "new")
+        {
+            // a rejection with a reply of its own
+            return Task.FromResult(MailboxFilterResult.Reject(new SmtpResponse(SmtpReplyCode.Unavailable, "try again in 5 minutes")));
+        }
+
+        return Task.FromResult(MailboxFilterResult.Accepted);
     }
 }
 ```

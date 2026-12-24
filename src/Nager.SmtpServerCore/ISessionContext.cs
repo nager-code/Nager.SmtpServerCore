@@ -45,9 +45,9 @@ namespace Nager.SmtpServerCore
         EndpointDefinition EndpointDefinition { get; }
 
         /// <summary>
-        /// Gets the pipeline to read from and write to.
+        /// Gets a value indicating whether the connection is encrypted, from the start on a secure endpoint or after STARTTLS.
         /// </summary>
-        ISecurableDuplexPipe Pipe { get; }
+        bool IsSecure { get; }
 
         /// <summary>
         /// Returns the authentication context.

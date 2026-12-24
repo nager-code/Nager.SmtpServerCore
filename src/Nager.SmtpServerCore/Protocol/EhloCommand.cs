@@ -71,7 +71,7 @@ namespace Nager.SmtpServerCore.Protocol
             yield return "8BITMIME";
             yield return "SMTPUTF8";
 
-            if (context.Pipe.IsSecure == false && context.EndpointDefinition.CertificateFactory != null)
+            if (context.IsSecure == false && context.EndpointDefinition.CertificateFactory != null)
             {
                 yield return "STARTTLS";
             }
@@ -93,7 +93,7 @@ namespace Nager.SmtpServerCore.Protocol
                     return false;
                 }
 
-                return context.Pipe.IsSecure || context.EndpointDefinition.AllowUnsecureAuthentication;
+                return context.IsSecure || context.EndpointDefinition.AllowUnsecureAuthentication;
             }
         }
 

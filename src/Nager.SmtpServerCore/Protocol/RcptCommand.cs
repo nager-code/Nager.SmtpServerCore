@@ -42,12 +42,13 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
-            bool accepted;
+            MailboxFilterResult result;
 
             try
             {
                 // a recipient is only accepted after the sender, the state machine does not let RCPT pass before MAIL
-                accepted = await context.Services.MailboxFilter.CanDeliverToAsync(context, Address, context.Transaction.From!, cancellationToken).ConfigureAwait(false);
+                result = await context.Services.MailboxFilter.CanDeliverToAsync(context, Address, context.Transaction.From!, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The mailbox filter did not return a result.");
             }
             catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false && exception is SmtpResponseException == false)
             {
@@ -55,9 +56,9 @@ namespace Nager.SmtpServerCore.Protocol
                 throw new SmtpResponseException(SmtpResponse.LocalError, exception);
             }
 
-            if (accepted == false)
+            if (result.Response != null)
             {
-                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.MailboxUnavailable, cancellationToken).ConfigureAwait(false);
+                await context.Pipe.Output.WriteReplyAsync(result.Response, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 

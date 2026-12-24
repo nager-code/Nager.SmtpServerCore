@@ -344,7 +344,7 @@ namespace Nager.SmtpServerCore.Tests
 
                 disposable.Server.SessionCreated -= sessionCreatedHandler;
 
-                Assert.False(sessionContext!.Pipe.IsSecure);
+                Assert.False(sessionContext!.IsSecure);
             }
         }
 
@@ -359,7 +359,7 @@ namespace Nager.SmtpServerCore.Tests
                 {
                     args.Context.CommandExecuted += (_, commandArgs) =>
                     {
-                        isSecure = commandArgs.Context.Pipe.IsSecure;
+                        isSecure = commandArgs.Context.IsSecure;
                     };
                 });
 
@@ -383,7 +383,7 @@ namespace Nager.SmtpServerCore.Tests
                 {
                     args.Context.CommandExecuted += (_, commandArgs) =>
                     {
-                        isSecure = commandArgs.Context.Pipe.IsSecure;
+                        isSecure = commandArgs.Context.IsSecure;
                     };
                 });
 
@@ -488,7 +488,7 @@ namespace Nager.SmtpServerCore.Tests
                     sessionContext = args.Context;
                     sessionContext.CommandExecuted += (_, commandArgs) =>
                     {
-                        isSecure = commandArgs.Context.Pipe.IsSecure;
+                        isSecure = commandArgs.Context.IsSecure;
                     };
                 });
 

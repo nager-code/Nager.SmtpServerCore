@@ -10,28 +10,28 @@ namespace Nager.SmtpServerCore.Storage
     public abstract class MailboxFilter : IMailboxFilter
     {
         /// <summary>
-        /// Default Mailbox Filter
+        /// A mailbox filter that accepts every sender and every recipient.
         /// </summary>
         public static readonly IMailboxFilter Default = new DefaultMailboxFilter();
 
         /// <inheritdoc />
-        public virtual Task<bool> CanAcceptFromAsync(
+        public virtual Task<MailboxFilterResult> CanAcceptFromAsync(
             ISessionContext context,
             IMailbox @from,
-            int size,
+            long size,
             CancellationToken cancellationToken)
         {
-            return Task.FromResult(true);
+            return Task.FromResult(MailboxFilterResult.Accepted);
         }
 
         /// <inheritdoc />
-        public virtual Task<bool> CanDeliverToAsync(
+        public virtual Task<MailboxFilterResult> CanDeliverToAsync(
             ISessionContext context,
             IMailbox to,
             IMailbox @from,
             CancellationToken cancellationToken)
         {
-            return Task.FromResult(true);
+            return Task.FromResult(MailboxFilterResult.Accepted);
         }
 
         sealed class DefaultMailboxFilter : MailboxFilter { }

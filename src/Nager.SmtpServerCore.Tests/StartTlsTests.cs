@@ -35,7 +35,7 @@ namespace Nager.SmtpServerCore.Tests
             await client.UpgradeToTlsAsync();
             Assert.StartsWith("250", await client.CommandAsync("EHLO client"));
 
-            Assert.True(session!.Pipe.IsSecure);
+            Assert.True(session!.IsSecure);
             Assert.False(session.Authentication.IsAuthenticated, $"still authenticated as '{session.Authentication.User}'");
 
             // the client authenticates again over the protected connection

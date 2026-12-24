@@ -130,9 +130,15 @@ namespace Nager.SmtpServerCore
         /// <inheritdoc />
         public EndpointDefinition EndpointDefinition { get; }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets the pipeline to read from and write to. Only the server and its commands use it: a message store, a mailbox filter
+        /// or a handler of an event that wrote to the connection would break the dialogue with the client.
+        /// </summary>
         // it is set as soon as the connection has been accepted, a session is only started with a pipe
-        public ISecurableDuplexPipe Pipe { get; internal set; } = null!;
+        internal ISecurableDuplexPipe Pipe { get; set; } = null!;
+
+        /// <inheritdoc />
+        public bool IsSecure => Pipe?.IsSecure ?? false;
 
         /// <summary>
         /// Gets the current transaction.

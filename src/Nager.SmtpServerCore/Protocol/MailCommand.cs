@@ -64,11 +64,12 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
-            bool accepted;
+            MailboxFilterResult result;
 
             try
             {
-                accepted = await context.Services.MailboxFilter.CanAcceptFromAsync(context, Address, (int)Math.Min(size, int.MaxValue), cancellationToken).ConfigureAwait(false);
+                result = await context.Services.MailboxFilter.CanAcceptFromAsync(context, Address, size, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The mailbox filter did not return a result.");
             }
             catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false && exception is SmtpResponseException == false)
             {
@@ -76,9 +77,9 @@ namespace Nager.SmtpServerCore.Protocol
                 throw new SmtpResponseException(SmtpResponse.LocalError, exception);
             }
 
-            if (accepted == false)
+            if (result.Response != null)
             {
-                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.MailboxUnavailable, cancellationToken).ConfigureAwait(false);
+                await context.Pipe.Output.WriteReplyAsync(result.Response, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 

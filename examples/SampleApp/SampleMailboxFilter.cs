@@ -27,18 +27,19 @@ namespace SampleApp
         /// <param name="from">The mailbox to test.</param>
         /// <param name="size">The estimated message size to accept.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>Returns true if the mailbox is accepted, false if not.</returns>
-        public override async Task<bool> CanAcceptFromAsync(
+        /// <returns>The decision about the sender.</returns>
+        public override async Task<MailboxFilterResult> CanAcceptFromAsync(
             ISessionContext context, 
             IMailbox @from, 
-            int size,
+            long size,
             CancellationToken cancellationToken)
         {
             await Task.Delay(_delay, cancellationToken);
         
             if (@from == Mailbox.Empty)
             {
-                throw new SmtpResponseException(SmtpResponse.MailboxNameNotAllowed);
+                // a rejection with a reply of its own
+                return MailboxFilterResult.Reject(SmtpResponse.MailboxNameNotAllowed);
             }
 
             var endpoint = (IPEndPoint)context.Properties[EndpointListener.RemoteEndPointKey];
@@ -58,8 +59,8 @@ namespace SampleApp
         /// <param name="to">The mailbox to test.</param>
         /// <param name="from">The sender's mailbox.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>Returns true if the mailbox can be delivered to, false if not.</returns>
-        public override async Task<bool> CanDeliverToAsync(
+        /// <returns>The decision about the recipient.</returns>
+        public override async Task<MailboxFilterResult> CanDeliverToAsync(
             ISessionContext context, 
             IMailbox to, 
             IMailbox @from,
