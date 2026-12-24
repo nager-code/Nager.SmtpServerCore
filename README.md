@@ -167,6 +167,33 @@ smtpServer.SessionCreated += (sender, args) =>
 };
 ```
 
+## 📈 Logging, metrics and tracing
+
+The server reports through the interfaces of .NET, so it shows up in OpenTelemetry and in every other tool that reads them.
+With a service provider it takes `ILoggerFactory`, `IMeterFactory` and `TimeProvider` from there, without one from `SmtpServerServices`.
+
+```cs
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics.AddMeter(SmtpServerDiagnostics.MeterName))
+    .WithTracing(tracing => tracing.AddSource(SmtpServerDiagnostics.ActivitySourceName));
+```
+
+| Metric | Type | Tags |
+|---|---|---|
+| `smtp.server.active_sessions` | UpDownCounter | `server.port` |
+| `smtp.server.session.duration` (s) | Histogram | `server.port`, `outcome` (`completed`, `cancelled`, `faulted`) |
+| `smtp.server.messages` | Counter | `smtp.response.status_code` |
+| `smtp.server.message.size` (By) | Histogram | |
+| `smtp.server.authentications` | Counter | `outcome` (`success`, `failure`, `error`), `smtp.auth.mechanism` |
+| `smtp.server.command.errors` | Counter | `smtp.response.status_code` |
+
+A session is an activity (`SMTP session`), a message that is passed to the message store is a child of it (`SMTP DATA`).
+What the message store does, e.g. a call of a database, belongs to the activity of the message.
+
+The log category is `Nager.SmtpServerCore.SmtpServer`. A failure of the message store, the mailbox filter or the user authenticator is logged
+as an error with its exception, a failed authentication as information with the user and the address of the client, sessions and messages on the debug level.
+A password is never logged.
+
 ## 🔒 Security defaults
 
 - **TLS**: an endpoint that is marked as secure needs a certificate, building it without one throws. TLS 1.2 and TLS 1.3 are enabled, use `SupportedSslProtocols` to change that.

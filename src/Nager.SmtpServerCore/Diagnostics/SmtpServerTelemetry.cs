@@ -1,0 +1,267 @@
+﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nager.SmtpServerCore.Net;
+using Nager.SmtpServerCore.Protocol;
+using System;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+
+namespace Nager.SmtpServerCore.Diagnostics
+{
+    /// <summary>
+    /// What a server reports about itself: log messages, metrics and activities. Nothing of it costs more than a check as long as nobody listens.
+    /// </summary>
+    internal sealed partial class SmtpServerTelemetry
+    {
+        internal const string Completed = "completed";
+        internal const string Cancelled = "cancelled";
+        internal const string Faulted = "faulted";
+
+        static readonly ActivitySource ActivitySource = new ActivitySource(
+            SmtpServerDiagnostics.ActivitySourceName,
+            typeof(SmtpServerTelemetry).Assembly.GetName().Version?.ToString());
+
+        readonly ILogger _logger;
+        readonly SmtpServerInstruments _instruments;
+        readonly TimeProvider _timeProvider;
+
+        internal SmtpServerTelemetry(ILoggerFactory? loggerFactory, IMeterFactory? meterFactory, TimeProvider timeProvider)
+        {
+            _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(SmtpServerDiagnostics.LogCategory);
+            _instruments = SmtpServerInstruments.For(meterFactory);
+            _timeProvider = timeProvider;
+        }
+
+        /// <summary>
+        /// What is kept from the start of a session to its end.
+        /// </summary>
+        internal readonly struct SessionScope
+        {
+            internal SessionScope(Activity? activity, long started, int port)
+            {
+                Activity = activity;
+                Started = started;
+                Port = port;
+            }
+
+            internal Activity? Activity { get; }
+
+            internal long Started { get; }
+
+            internal int Port { get; }
+        }
+
+        internal SessionScope SessionStarted(SmtpSessionContext context)
+        {
+            var remoteEndPoint = GetEndPoint(context, EndpointListener.RemoteEndPointKey);
+            var localEndPoint = GetEndPoint(context, EndpointListener.LocalEndPointKey) ?? context.EndpointDefinition.Endpoint;
+            var port = (localEndPoint as IPEndPoint)?.Port ?? 0;
+
+            var activity = ActivitySource.StartActivity("SMTP session", ActivityKind.Server);
+            if (activity is { IsAllDataRequested: true })
+            {
+                activity.SetTag("smtp.session.id", context.SessionId.ToString());
+                activity.SetTag("server.port", port);
+
+                if (remoteEndPoint is IPEndPoint client)
+                {
+                    activity.SetTag("client.address", client.Address.ToString());
+                    activity.SetTag("client.port", client.Port);
+                }
+            }
+
+            _instruments.ActiveSessions.Add(1, SmtpServerInstruments.Port(port));
+
+            LogSessionStarted(context.SessionId, remoteEndPoint, localEndPoint);
+
+            return new SessionScope(activity, _timeProvider.GetTimestamp(), port);
+        }
+
+        internal void SessionEnded(SmtpSessionContext context, in SessionScope scope, string outcome, Exception? exception)
+        {
+            var duration = _timeProvider.GetElapsedTime(scope.Started);
+
+            _instruments.ActiveSessions.Add(-1, SmtpServerInstruments.Port(scope.Port));
+            _instruments.SessionDuration.Record(duration.TotalSeconds, SmtpServerInstruments.Port(scope.Port), SmtpServerInstruments.Outcome(outcome));
+
+            if (scope.Activity is { } activity)
+            {
+                activity.SetTag("smtp.session.outcome", outcome);
+
+                if (exception != null)
+                {
+                    activity.SetStatus(ActivityStatusCode.Error, exception.Message);
+                    activity.SetTag("error.type", exception.GetType().FullName);
+                }
+
+                activity.Dispose();
+            }
+
+            switch (outcome)
+            {
+                case Completed:
+                    LogSessionCompleted(context.SessionId, duration.TotalMilliseconds);
+                    break;
+
+                case Cancelled:
+                    LogSessionCancelled(context.SessionId, duration.TotalMilliseconds);
+                    break;
+
+                default:
+                    SessionFaulted(context, exception);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Reports a session that ended with an exception, also one that never got a slot.
+        /// </summary>
+        internal void SessionFaulted(SmtpSessionContext context, Exception? exception)
+        {
+            if (exception is IOException or SocketException)
+            {
+                // the client went away, on the internet that is not worth more than a note
+                LogConnectionLost(context.SessionId, exception);
+                return;
+            }
+
+            LogSessionFaulted(context.SessionId, exception);
+        }
+
+        internal void ResponseException(SmtpSessionContext context, SmtpResponseException exception)
+        {
+            var replyCode = (int)exception.Response.ReplyCode;
+
+            _instruments.CommandErrors.Add(1, SmtpServerInstruments.StatusCode(replyCode));
+
+            if (exception.InnerException != null)
+            {
+                // a service of the application failed, the client is only told that something went wrong
+                LogServiceFailed(context.SessionId, replyCode, exception.InnerException);
+                return;
+            }
+
+            LogCommandRejected(context.SessionId, replyCode, exception.Response.Message);
+        }
+
+        internal void Authenticated(SmtpSessionContext context, string method, string user, bool? succeeded)
+        {
+            var outcome = succeeded switch { true => "success", false => "failure", null => "error" };
+
+            _instruments.Authentications.Add(1, SmtpServerInstruments.Outcome(outcome), new System.Collections.Generic.KeyValuePair<string, object?>("smtp.auth.mechanism", method));
+
+            if (succeeded == true)
+            {
+                LogAuthenticationSucceeded(context.SessionId, user, method);
+            }
+            else if (succeeded == false)
+            {
+                LogAuthenticationFailed(context.SessionId, user, method, GetEndPoint(context, EndpointListener.RemoteEndPointKey));
+            }
+        }
+
+        /// <summary>
+        /// Starts the activity of a message that is passed to the message store, what the store does is a part of it.
+        /// </summary>
+        internal static Activity? MessageStarted(SmtpSessionContext context, long size)
+        {
+            var activity = ActivitySource.StartActivity("SMTP DATA", ActivityKind.Server);
+            if (activity is { IsAllDataRequested: true })
+            {
+                activity.SetTag("smtp.session.id", context.SessionId.ToString());
+                activity.SetTag("smtp.message.size", size);
+                activity.SetTag("smtp.message.recipients", context.Transaction.To.Count);
+            }
+
+            return activity;
+        }
+
+        internal void MessageEnded(SmtpSessionContext context, Activity? activity, long size, SmtpResponse response, Exception? exception)
+        {
+            var replyCode = (int)response.ReplyCode;
+
+            _instruments.Messages.Add(1, SmtpServerInstruments.StatusCode(replyCode));
+            _instruments.MessageSize.Record(size);
+
+            if (activity != null)
+            {
+                activity.SetTag("smtp.response.status_code", replyCode);
+
+                if (exception != null)
+                {
+                    activity.SetStatus(ActivityStatusCode.Error, exception.Message);
+                    activity.SetTag("error.type", exception.GetType().FullName);
+                }
+                else if (replyCode >= 400)
+                {
+                    activity.SetStatus(ActivityStatusCode.Error, response.Message);
+                }
+            }
+
+            LogMessageStored(context.SessionId, size, context.Transaction.To.Count, replyCode);
+        }
+
+        internal void ServerListening(EndPoint endPoint, bool isSecure) => LogServerListening(endPoint, isSecure);
+
+        internal void ServerStoppedListening() => LogServerStoppedListening();
+
+        internal void ServerStopped() => LogServerStopped();
+
+        internal void AcceptFailed(EndPoint endPoint, TimeSpan retryDelay, Exception exception) => LogAcceptFailed(endPoint, retryDelay.TotalMilliseconds, exception);
+
+        internal void SessionServicesNotReleased(SmtpSessionContext context, Exception exception) => LogSessionServicesNotReleased(context.SessionId, exception);
+
+        static EndPoint? GetEndPoint(SmtpSessionContext context, string key)
+        {
+            return context.Properties.TryGetValue(key, out var value) ? value as EndPoint : null;
+        }
+
+        [LoggerMessage(1, LogLevel.Information, "The SMTP server listens on {EndPoint} (secure: {IsSecure}).", EventName = "ServerListening")]
+        partial void LogServerListening(EndPoint endPoint, bool isSecure);
+
+        [LoggerMessage(2, LogLevel.Information, "The SMTP server has stopped listening.", EventName = "ServerStoppedListening")]
+        partial void LogServerStoppedListening();
+
+        [LoggerMessage(3, LogLevel.Information, "The SMTP server has stopped, all sessions have ended.", EventName = "ServerStopped")]
+        partial void LogServerStopped();
+
+        [LoggerMessage(4, LogLevel.Warning, "A connection on {EndPoint} could not be accepted, the next attempt follows in {RetryDelay} ms.", EventName = "AcceptFailed")]
+        partial void LogAcceptFailed(EndPoint endPoint, double retryDelay, Exception exception);
+
+        [LoggerMessage(10, LogLevel.Debug, "Session {SessionId} started, {RemoteEndPoint} is connected to {LocalEndPoint}.", EventName = "SessionStarted")]
+        partial void LogSessionStarted(Guid sessionId, EndPoint? remoteEndPoint, EndPoint? localEndPoint);
+
+        [LoggerMessage(11, LogLevel.Debug, "Session {SessionId} completed after {Duration} ms.", EventName = "SessionCompleted")]
+        partial void LogSessionCompleted(Guid sessionId, double duration);
+
+        [LoggerMessage(12, LogLevel.Debug, "Session {SessionId} has been cancelled after {Duration} ms.", EventName = "SessionCancelled")]
+        partial void LogSessionCancelled(Guid sessionId, double duration);
+
+        [LoggerMessage(13, LogLevel.Debug, "Session {SessionId} lost its connection.", EventName = "ConnectionLost")]
+        partial void LogConnectionLost(Guid sessionId, Exception? exception);
+
+        [LoggerMessage(14, LogLevel.Error, "Session {SessionId} failed.", EventName = "SessionFaulted")]
+        partial void LogSessionFaulted(Guid sessionId, Exception? exception);
+
+        [LoggerMessage(15, LogLevel.Warning, "The services of session {SessionId} could not be released.", EventName = "SessionServicesNotReleased")]
+        partial void LogSessionServicesNotReleased(Guid sessionId, Exception exception);
+
+        [LoggerMessage(20, LogLevel.Debug, "Session {SessionId}: a command has been answered with {ReplyCode} {Message}.", EventName = "CommandRejected")]
+        partial void LogCommandRejected(Guid sessionId, int replyCode, string? message);
+
+        [LoggerMessage(21, LogLevel.Error, "Session {SessionId}: a service of the application failed, the client has been answered with {ReplyCode}.", EventName = "ServiceFailed")]
+        partial void LogServiceFailed(Guid sessionId, int replyCode, Exception exception);
+
+        [LoggerMessage(30, LogLevel.Debug, "Session {SessionId}: {User} authenticated with {Method}.", EventName = "AuthenticationSucceeded")]
+        partial void LogAuthenticationSucceeded(Guid sessionId, string user, string method);
+
+        [LoggerMessage(31, LogLevel.Information, "Session {SessionId}: the authentication of {User} with {Method} failed, the client is {RemoteEndPoint}.", EventName = "AuthenticationFailed")]
+        partial void LogAuthenticationFailed(Guid sessionId, string user, string method, EndPoint? remoteEndPoint);
+
+        [LoggerMessage(40, LogLevel.Debug, "Session {SessionId}: a message of {Size} bytes for {Recipients} recipient(s) has been answered with {ReplyCode}.", EventName = "MessageStored")]
+        partial void LogMessageStored(Guid sessionId, long size, int recipients, int replyCode);
+    }
+}

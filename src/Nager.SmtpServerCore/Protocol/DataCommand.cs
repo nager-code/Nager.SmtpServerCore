@@ -1,7 +1,9 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
+using Nager.SmtpServerCore.Diagnostics;
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Storage;
 using System;
+using System.Buffers;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -58,7 +60,7 @@ namespace Nager.SmtpServerCore.Protocol
 
                         received = true;
 
-                        response = await messageStore.SaveAsync(context, context.Transaction, buffer, cancellationToken).ConfigureAwait(false);
+                        response = await SaveAsync(context, messageStore, buffer, cancellationToken).ConfigureAwait(false);
                     },
                     context.ServerOptions.MaxMessageSizeOptions,
                     cancellationToken).ConfigureAwait(false);
@@ -69,13 +71,8 @@ namespace Nager.SmtpServerCore.Protocol
                     return false;
                 }
 
-                if (response == null)
-                {
-                    // the client is waiting for a reply, it is handled like any other failure of the store
-                    throw new InvalidOperationException("The message store did not return a response.");
-                }
-
-                await context.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
+                // a message that has been received has been answered by the store
+                await context.Pipe.Output.WriteReplyAsync(response!, cancellationToken).ConfigureAwait(false);
             }
             catch (SmtpResponseException)
             {
@@ -91,6 +88,46 @@ namespace Nager.SmtpServerCore.Protocol
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Passes the message to the message store and reports how that ended.
+        /// </summary>
+        /// <param name="context">The execution context to operate on.</param>
+        /// <param name="messageStore">The message store of the application.</param>
+        /// <param name="buffer">The content of the message.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The reply of the message store.</returns>
+        static async Task<SmtpResponse> SaveAsync(SmtpSessionContext context, IMessageStore messageStore, ReadOnlySequence<byte> buffer, CancellationToken cancellationToken)
+        {
+            var size = buffer.Length;
+
+            // what the store does, e.g. a call of a database, is a part of this activity
+            using var activity = SmtpServerTelemetry.MessageStarted(context, size);
+
+            try
+            {
+                // the client is waiting for a reply, a store that does not return one is handled like any other failure of the store
+                var response = await messageStore.SaveAsync(context, context.Transaction, buffer, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The message store did not return a response.");
+
+                context.Telemetry.MessageEnded(context, activity, size, response, null);
+
+                return response;
+            }
+            catch (SmtpResponseException exception)
+            {
+                // the store rejected the message with a reply of its own
+                context.Telemetry.MessageEnded(context, activity, size, exception.Response, null);
+
+                throw;
+            }
+            catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false)
+            {
+                context.Telemetry.MessageEnded(context, activity, size, SmtpResponse.TransactionFailed, exception);
+
+                throw;
+            }
         }
     }
 }

@@ -103,6 +103,9 @@ namespace Nager.SmtpServerCore.Tests.Helpers
 
         public SmtpServer Server { get; }
 
+        /// <summary>The port of the first endpoint.</summary>
+        public int Port => _ports[0];
+
         /// <summary>The task returned by <see cref="SmtpServer.RunAsync"/>.</summary>
         public Task Completion { get; }
 

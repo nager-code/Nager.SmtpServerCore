@@ -264,6 +264,11 @@ namespace Nager.SmtpServerCore
                 throw;
             }
 
+            foreach (var endpointDefinition in _options.Endpoints)
+            {
+                _serviceSource.Telemetry.ServerListening(endpointDefinition.Endpoint, endpointDefinition.IsSecure);
+            }
+
             var completion = ListenAsync(endpointListeners);
             Volatile.Write(ref _completion, completion);
 
@@ -295,10 +300,13 @@ namespace Nager.SmtpServerCore
                     endpointListener.Value.Dispose();
                 }
 
+                _serviceSource.Telemetry.ServerStoppedListening();
                 _shutdownTask.TrySetResult(true);
             }
 
             await _sessionManager.WaitAsync().ConfigureAwait(false);
+
+            _serviceSource.Telemetry.ServerStopped();
         }
 
         /// <summary>
@@ -415,6 +423,8 @@ namespace Nager.SmtpServerCore
                     retryDelay = retryDelay == TimeSpan.Zero
                         ? MinAcceptRetryDelay
                         : TimeSpan.FromTicks(Math.Min(retryDelay.Ticks * 2, MaxAcceptRetryDelay.Ticks));
+
+                    _serviceSource.Telemetry.AcceptFailed(endpointDefinition.Endpoint, retryDelay, ex);
 
                     try
                     {

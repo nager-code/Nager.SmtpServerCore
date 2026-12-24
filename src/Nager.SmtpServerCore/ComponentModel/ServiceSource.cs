@@ -1,9 +1,12 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.Diagnostics;
 using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Storage;
 using System;
+using System.Diagnostics.Metrics;
 using System.Threading.Tasks;
 
 namespace Nager.SmtpServerCore.ComponentModel
@@ -23,6 +26,11 @@ namespace Nager.SmtpServerCore.ComponentModel
         /// Gets the clock of the timeouts.
         /// </summary>
         internal abstract TimeProvider TimeProvider { get; }
+
+        /// <summary>
+        /// Gets the log, the metrics and the activities of the server.
+        /// </summary>
+        internal abstract SmtpServerTelemetry Telemetry { get; }
 
         /// <summary>
         /// Gets a value indicating whether the application has a user authenticator, without it authentication is not offered.
@@ -71,6 +79,7 @@ namespace Nager.SmtpServerCore.ComponentModel
 
                 EndpointListenerFactory = services.EndpointListenerFactory;
                 TimeProvider = services.TimeProvider;
+                Telemetry = new SmtpServerTelemetry(services.LoggerFactory, services.MeterFactory, services.TimeProvider);
                 HasUserAuthenticator = services.UserAuthenticator != null;
 
                 _sessionServices = new InstanceSessionServices(services);
@@ -79,6 +88,8 @@ namespace Nager.SmtpServerCore.ComponentModel
             internal override IEndpointListenerFactory EndpointListenerFactory { get; }
 
             internal override TimeProvider TimeProvider { get; }
+
+            internal override SmtpServerTelemetry Telemetry { get; }
 
             internal override bool HasUserAuthenticator { get; }
 
@@ -131,11 +142,17 @@ namespace Nager.SmtpServerCore.ComponentModel
 
                 EndpointListenerFactory = serviceProvider.GetService(typeof(IEndpointListenerFactory)) as IEndpointListenerFactory ?? new EndpointListenerFactory();
                 TimeProvider = serviceProvider.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
+                Telemetry = new SmtpServerTelemetry(
+                    serviceProvider.GetService(typeof(ILoggerFactory)) as ILoggerFactory,
+                    serviceProvider.GetService(typeof(IMeterFactory)) as IMeterFactory,
+                    TimeProvider);
             }
 
             internal override IEndpointListenerFactory EndpointListenerFactory { get; }
 
             internal override TimeProvider TimeProvider { get; }
+
+            internal override SmtpServerTelemetry Telemetry { get; }
 
             internal override bool HasUserAuthenticator => _hasUserAuthenticator.Value;
 

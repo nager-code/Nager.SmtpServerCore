@@ -1,4 +1,5 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
+using Nager.SmtpServerCore.Diagnostics;
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
@@ -51,7 +52,23 @@ namespace Nager.SmtpServerCore
 
             using var linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, sessionTimeoutCancellationTokenSource.Token);
 
+            var telemetry = handle.SessionContext.Telemetry;
+            SmtpServerTelemetry.SessionScope? scope = null;
             var sessionSlotAcquired = false;
+
+            // the end of a session is reported once, also when a handler of the application throws
+            void Ended(string outcome, Exception? exception)
+            {
+                if (scope is { } started)
+                {
+                    scope = null;
+                    telemetry.SessionEnded(handle.SessionContext, started, outcome, exception);
+                }
+                else if (exception != null)
+                {
+                    telemetry.SessionFaulted(handle.SessionContext, exception);
+                }
+            }
 
             try
             {
@@ -59,20 +76,25 @@ namespace Nager.SmtpServerCore
                 await _sessionLimitSemaphore.WaitAsync(linkedTokenSource.Token).ConfigureAwait(false);
                 sessionSlotAcquired = true;
 
+                scope = telemetry.SessionStarted(handle.SessionContext);
+
                 // When a slot is free, nothing has been awaited up to here and this method still runs on its caller, which is the loop that
                 // accepts the connections. The session and the event handlers of the application must not hold up that loop.
                 // The token is not passed to Task.Run: every session raises SessionCreated, also one that is cancelled right away.
                 await Task.Run(() => RunSessionAsync(handle, linkedTokenSource.Token), CancellationToken.None).ConfigureAwait(false);
 
+                Ended(SmtpServerTelemetry.Completed, null);
                 _events.SessionCompleted(new SessionEventArgs(handle.SessionContext));
             }
             catch (OperationCanceledException) when (linkedTokenSource.IsCancellationRequested)
             {
                 // an OperationCanceledException that is not the cancellation of the session is a failure like any other
+                Ended(SmtpServerTelemetry.Cancelled, null);
                 _events.SessionCancelled(new SessionEventArgs(handle.SessionContext));
             }
             catch (Exception ex)
             {
+                Ended(SmtpServerTelemetry.Faulted, ex);
                 _events.SessionFaulted(new SessionFaultedEventArgs(handle.SessionContext, ex));
             }
             finally
@@ -99,8 +121,9 @@ namespace Nager.SmtpServerCore
                     // the services that have been created for this session are released with it
                     await handle.SessionContext.DisposeServicesAsync().ConfigureAwait(false);
                 }
-                catch (Exception)
+                catch (Exception exception)
                 {
+                    telemetry.SessionServicesNotReleased(handle.SessionContext, exception);
                 }
 
                 if (sessionSlotAcquired)

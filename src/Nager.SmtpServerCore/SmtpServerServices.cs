@@ -1,8 +1,10 @@
-﻿using Nager.SmtpServerCore.Authentication;
+﻿using Microsoft.Extensions.Logging;
+using Nager.SmtpServerCore.Authentication;
 using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Storage;
 using System;
+using System.Diagnostics.Metrics;
 
 namespace Nager.SmtpServerCore
 {
@@ -41,5 +43,16 @@ namespace Nager.SmtpServerCore
         /// Gets the clock of the timeouts, by default the clock of the system. A test passes its own to let a timeout elapse without waiting.
         /// </summary>
         public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
+        /// <summary>
+        /// Gets the factory of the logger of the server. Without it the server does not log.
+        /// </summary>
+        public ILoggerFactory? LoggerFactory { get; init; }
+
+        /// <summary>
+        /// Gets the factory of the meter that the server reports its metrics to. Without it the server reports to a meter of its own
+        /// with the name <see cref="Diagnostics.SmtpServerDiagnostics.MeterName"/>.
+        /// </summary>
+        public IMeterFactory? MeterFactory { get; init; }
     }
 }

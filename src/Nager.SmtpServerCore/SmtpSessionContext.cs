@@ -1,4 +1,5 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
+using Nager.SmtpServerCore.Diagnostics;
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Protocol;
 using System;
@@ -78,6 +79,8 @@ namespace Nager.SmtpServerCore
         /// <param name="responseException">The response exception that was raised.</param>
         internal void RaiseResponseException(SmtpResponseException responseException)
         {
+            Telemetry.ResponseException(this, responseException);
+
             ResponseException?.Invoke(this, new SmtpResponseExceptionEventArgs(this, responseException));
         }
 
@@ -98,6 +101,11 @@ namespace Nager.SmtpServerCore
         /// Gets the clock of the timeouts.
         /// </summary>
         internal TimeProvider TimeProvider => _serviceSource.TimeProvider;
+
+        /// <summary>
+        /// Gets the log, the metrics and the activities of the server.
+        /// </summary>
+        internal SmtpServerTelemetry Telemetry => _serviceSource.Telemetry;
 
         /// <summary>
         /// Gets a value indicating whether the application has a user authenticator, without it authentication is not offered.

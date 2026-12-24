@@ -95,16 +95,24 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="password">The password of the user.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>true if the credentials are valid, false if not.</returns>
-        static async Task<bool> AuthenticateAsync(SmtpSessionContext context, string user, string password, CancellationToken cancellationToken)
+        async Task<bool> AuthenticateAsync(SmtpSessionContext context, string user, string password, CancellationToken cancellationToken)
         {
+            var method = Method == AuthenticationMethod.Login ? "LOGIN" : "PLAIN";
+
             try
             {
                 var userAuthenticator = context.Services.UserAuthenticator ?? throw new InvalidOperationException("The user authenticator is not available.");
 
-                return await userAuthenticator.AuthenticateAsync(context, user, password, cancellationToken).ConfigureAwait(false);
+                var authenticated = await userAuthenticator.AuthenticateAsync(context, user, password, cancellationToken).ConfigureAwait(false);
+
+                context.Telemetry.Authenticated(context, method, user, authenticated);
+
+                return authenticated;
             }
             catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false && exception is SmtpResponseException == false)
             {
+                context.Telemetry.Authenticated(context, method, user, null);
+
                 // the credentials could not be checked (e.g. the user directory is not available),
                 // that is not the fault of the client and does not count as a failed attempt
                 throw new SmtpResponseException(TemporaryAuthenticationFailure, exception);
