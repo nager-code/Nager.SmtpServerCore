@@ -52,6 +52,21 @@ namespace Nager.SmtpServerCore
         /// <param name="serviceProvider">The service provider to use when resolving services.</param>
         public SmtpServer(ISmtpServerOptions options, IServiceProvider serviceProvider)
         {
+            if (options == null)
+            {
+                throw new ArgumentNullException(nameof(options));
+            }
+
+            if (serviceProvider == null)
+            {
+                throw new ArgumentNullException(nameof(serviceProvider));
+            }
+
+            if (options.MaxConcurrentSessions <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(options), "MaxConcurrentSessions must be greater than zero.");
+            }
+
             _options = options;
             _serviceProvider = serviceProvider;
             _sessionManager = new SmtpSessionManager(this, options.MaxConcurrentSessions);
@@ -175,11 +190,27 @@ namespace Nager.SmtpServerCore
         /// </summary>
         void ValidateOptions()
         {
+            if (_options.Endpoints == null || _options.Endpoints.Count == 0)
+            {
+                // the server would complete at once without listening on any port
+                throw new InvalidOperationException("No endpoint has been configured, use the Port or Endpoint method of the SmtpServerOptionsBuilder.");
+            }
+
+            if (_options.MaxRetryCount <= 0 || TimeoutValidator.IsValid(_options.CommandWaitTimeout) == false)
+            {
+                throw new InvalidOperationException("MaxRetryCount and CommandWaitTimeout must be greater than zero.");
+            }
+
             foreach (var endpoint in _options.Endpoints)
             {
                 if (endpoint.IsSecure && endpoint.CertificateFactory == null)
                 {
                     throw new InvalidOperationException($"The endpoint {endpoint.Endpoint} is secure but has no certificate.");
+                }
+
+                if (TimeoutValidator.IsValid(endpoint.SessionTimeout) == false)
+                {
+                    throw new InvalidOperationException($"The session timeout of the endpoint {endpoint.Endpoint} must be greater than zero.");
                 }
             }
         }

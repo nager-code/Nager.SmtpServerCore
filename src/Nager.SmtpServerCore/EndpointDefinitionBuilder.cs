@@ -120,10 +120,16 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Sets the session timeout to apply to the session.
         /// </summary>
-        /// <param name="value">The timeout value to apply to the Smtp session.</param>
+        /// <param name="value">The timeout value to apply to the Smtp session, must be greater than zero. <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> disables the timeout.</param>
         /// <returns>A EndpointDefinitionBuilder to continue building on.</returns>
         public EndpointDefinitionBuilder SessionTimeout(TimeSpan value)
         {
+            if (TimeoutValidator.IsValid(value) == false)
+            {
+                // a timeout of zero ends every session before the client has been greeted
+                throw new ArgumentOutOfRangeException(nameof(value), TimeoutValidator.Message);
+            }
+
             _setters.Add(options => options.SessionTimeout = value);
 
             return this;

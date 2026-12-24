@@ -134,10 +134,16 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Sets the maximum number of concurrent SMTP sessions.
         /// </summary>
-        /// <param name="maxConcurrentSessions">The maximum number of concurrent sessions to allow.</param>
+        /// <param name="maxConcurrentSessions">The maximum number of concurrent sessions to allow, must be greater than zero.</param>
         /// <returns>A OptionsBuilder to continue building on.</returns>
         public SmtpServerOptionsBuilder MaxConcurrentSessions(int maxConcurrentSessions)
         {
+            if (maxConcurrentSessions <= 0)
+            {
+                // without a session slot no client is ever served
+                throw new ArgumentOutOfRangeException(nameof(maxConcurrentSessions), "The maximum number of concurrent sessions must be greater than zero.");
+            }
+
             _setters.Add(options => options.MaxConcurrentSessions = maxConcurrentSessions);
 
             return this;
@@ -146,10 +152,16 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Sets the maximum number of retries for a failed command.
         /// </summary>
-        /// <param name="value">The maximum number of retries allowed for a failed command.</param>
+        /// <param name="value">The maximum number of retries allowed for a failed command, must be greater than zero.</param>
         /// <returns>A OptionsBuilder to continue building on.</returns>
         public SmtpServerOptionsBuilder MaxRetryCount(int value)
         {
+            if (value <= 0)
+            {
+                // the session would end right after the greeting
+                throw new ArgumentOutOfRangeException(nameof(value), "The maximum number of retries must be greater than zero.");
+            }
+
             _setters.Add(options => options.MaxRetryCount = value);
 
             return this;
@@ -158,10 +170,15 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Sets the maximum number of recipients allowed for a single email message.
         /// </summary>
-        /// <param name="value">The maximum number of recipients allowed for a single email message.</param>
+        /// <param name="value">The maximum number of recipients allowed for a single email message, must be greater than zero.</param>
         /// <returns>A OptionsBuilder to continue building on.</returns>
         public SmtpServerOptionsBuilder MaxRcptToCount(int value)
         {
+            if (value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), "The maximum number of recipients must be greater than zero.");
+            }
+
             _setters.Add(options => options.MaxRcptToCount = value);
 
             return this;
@@ -170,10 +187,15 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Sets the maximum number of authentication attempts.
         /// </summary>
-        /// <param name="value">The maximum number of authentication attempts for a failed authentication.</param>
+        /// <param name="value">The maximum number of authentication attempts for a failed authentication, must be greater than zero.</param>
         /// <returns>A OptionsBuilder to continue building on.</returns>
         public SmtpServerOptionsBuilder MaxAuthenticationAttempts(int value)
         {
+            if (value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), "The maximum number of authentication attempts must be greater than zero.");
+            }
+
             _setters.Add(options => options.MaxAuthenticationAttempts = value);
 
             return this;
@@ -182,10 +204,16 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Sets the timeout used when waiting for a command from the client.
         /// </summary>
-        /// <param name="value">The timeout used when waiting for a command from the client.</param>
+        /// <param name="value">The timeout used when waiting for a command from the client, must be greater than zero. <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> disables the timeout.</param>
         /// <returns>An OptionsBuilder to continue building on.</returns>
         public SmtpServerOptionsBuilder CommandWaitTimeout(TimeSpan value)
         {
+            if (TimeoutValidator.IsValid(value) == false)
+            {
+                // a timeout of zero ends every session before the client can send its first command
+                throw new ArgumentOutOfRangeException(nameof(value), TimeoutValidator.Message);
+            }
+
             _setters.Add(options => options.CommandWaitTimeout = value);
 
             return this;
