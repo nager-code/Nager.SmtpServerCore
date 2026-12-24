@@ -69,15 +69,9 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
-            // the name of the command are the letters the line starts with
+            // the name of the command ends at the first whitespace
             var position = 0;
-
-            while (position < line.Length && SmtpSyntax.IsLetter(line[position]))
-            {
-                position++;
-            }
-
-            var name = line.Slice(0, position);
+            var name = SmtpSyntax.ReadToWhiteSpace(line, ref position);
 
             if (SmtpSyntax.IsWord(name, "EHLO"u8))
             {
@@ -116,7 +110,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             if (SmtpSyntax.IsWord(name, "NOOP"u8))
             {
-                return TryMakeNoop(line, position, out command, out errorResponse);
+                return TryMakeNoop(out command, out errorResponse);
             }
 
             if (SmtpSyntax.IsWord(name, "STARTTLS"u8))
@@ -204,7 +198,8 @@ namespace Nager.SmtpServerCore.Protocol
 
             var start = position;
 
-            // what follows the name is not looked at
+            // what follows the valid part of the name is ignored, a client whose host name is not a valid domain
+            // (e.g. one with an underscore) can introduce itself and send its message
             if (SmtpSyntax.TryReadDomain(line, ref position))
             {
                 domainOrAddress = Encoding.ASCII.GetString(line.Slice(start, position - start));
@@ -391,17 +386,9 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Make a NOOP command: "NOOP" [ SP String ]
         /// </summary>
-        bool TryMakeNoop(ReadOnlySpan<byte> line, int position, out SmtpCommand command, out SmtpResponse errorResponse)
+        bool TryMakeNoop(out SmtpCommand command, out SmtpResponse errorResponse)
         {
             // NOOP can be followed by a text that has no meaning (RFC 5321 section 4.1.1.9)
-            if (position < line.Length && SmtpSyntax.IsWhiteSpace(line[position]) == false)
-            {
-                command = null;
-                errorResponse = SmtpResponse.SyntaxError;
-
-                return false;
-            }
-
             command = _smtpCommandFactory.CreateNoop();
             errorResponse = null;
 
@@ -417,14 +404,14 @@ namespace Nager.SmtpServerCore.Protocol
 
             SmtpSyntax.SkipWhiteSpace(line, ref position);
 
-            var start = position;
-
-            while (position < line.Length && SmtpSyntax.IsLetter(line[position]))
+            if (position == line.Length)
             {
-                position++;
+                errorResponse = SmtpResponse.SyntaxError;
+
+                return false;
             }
 
-            var name = line.Slice(start, position - start);
+            var name = SmtpSyntax.ReadToWhiteSpace(line, ref position);
 
             AuthenticationMethod method;
 
@@ -438,46 +425,35 @@ namespace Nager.SmtpServerCore.Protocol
             }
             else
             {
-                errorResponse = start == line.Length ? SmtpResponse.SyntaxError : UnrecognizedAuthenticationType;
+                errorResponse = UnrecognizedAuthenticationType;
 
                 return false;
             }
 
-            // what separates the method from the response is not looked at: a number or a single character
-            if (position < line.Length && SmtpSyntax.IsDigit(line[position]))
-            {
-                while (position < line.Length && SmtpSyntax.IsDigit(line[position]))
-                {
-                    position++;
-                }
-            }
-            else if (position < line.Length)
-            {
-                position++;
-            }
+            SmtpSyntax.SkipWhiteSpace(line, ref position);
 
-            errorResponse = null;
-
-            if (SmtpSyntax.IsEnd(line, position))
+            if (position == line.Length)
             {
                 command = _smtpCommandFactory.CreateAuth(method, null);
+                errorResponse = null;
 
                 return true;
             }
 
-            start = position;
+            var start = position;
 
-            // what follows the response is not looked at
-            if (SmtpSyntax.TryReadBase64(line, ref position))
+            // nothing follows the response
+            if (SmtpSyntax.TryReadBase64(line, ref position) == false || SmtpSyntax.IsEnd(line, position) == false)
             {
-                command = _smtpCommandFactory.CreateAuth(method, Encoding.ASCII.GetString(line.Slice(start, position - start)));
+                errorResponse = SmtpResponse.SyntaxError;
 
-                return true;
+                return false;
             }
 
-            errorResponse = SmtpResponse.SyntaxError;
+            command = _smtpCommandFactory.CreateAuth(method, Encoding.ASCII.GetString(line.Slice(start, position - start)));
+            errorResponse = null;
 
-            return false;
+            return true;
         }
     }
 }

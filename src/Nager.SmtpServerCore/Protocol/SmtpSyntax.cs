@@ -62,6 +62,24 @@ namespace Nager.SmtpServerCore.Protocol
         }
 
         /// <summary>
+        /// Reads the text up to the next whitespace, or up to the end of the line.
+        /// </summary>
+        /// <param name="line">The line to read.</param>
+        /// <param name="position">The position to read from.</param>
+        /// <returns>The text that has been read, it is empty when the position is at whitespace or at the end of the line.</returns>
+        internal static ReadOnlySpan<byte> ReadToWhiteSpace(ReadOnlySpan<byte> line, ref int position)
+        {
+            var start = position;
+
+            while (position < line.Length && IsWhiteSpace(line[position]) == false)
+            {
+                position++;
+            }
+
+            return line.Slice(start, position - start);
+        }
+
+        /// <summary>
         /// Returns a value indicating whether nothing but whitespace follows.
         /// </summary>
         /// <param name="line">The line to read.</param>

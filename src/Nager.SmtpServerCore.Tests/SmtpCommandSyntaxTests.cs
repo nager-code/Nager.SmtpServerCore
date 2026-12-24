@@ -117,6 +117,88 @@ namespace Nager.SmtpServerCore.Tests
         }
 
         [Theory]
+        [InlineData("HELO[127.0.0.1]")]
+        [InlineData("EHLO1.2.3.4")]
+        [InlineData("EHLO.example.com")]
+        [InlineData("NOOP.")]
+        [InlineData("DATA;")]
+        [InlineData("QUIT1")]
+        [InlineData("MAIL:FROM:<from@example.com>")]
+        [InlineData("AUTH=PLAIN")]
+        public void CommandName_WithoutWhitespaceBehindIt_IsNotRecognized(string line)
+        {
+            // the name of a command ends at whitespace or at the end of the line, what is attached to it belongs to the name
+            var successful = TryMake(line, out var command, out var errorResponse);
+
+            Assert.False(successful);
+            Assert.Null(command);
+            Assert.Equal(SmtpReplyCode.CommandNotImplemented, errorResponse.ReplyCode);
+        }
+
+        [Theory]
+        [InlineData("EHLO example.com")]
+        [InlineData("EHLO\texample.com")]
+        [InlineData("ehlo   example.com")]
+        public void CommandName_IsSeparatedByWhitespace(string line)
+        {
+            Assert.True(TryMake(line, out var command, out var errorResponse), errorResponse?.Message);
+            Assert.Equal("example.com", Assert.IsType<EhloCommand>(command).DomainOrAddress);
+        }
+
+        [Theory]
+        [InlineData("AUTH PLAIN=dGVzdAB0ZXN0AHRlc3Q=")]
+        [InlineData("AUTH PLAIN^dGVzdAB0ZXN0AHRlc3Q=")]
+        [InlineData("AUTH LOGIN;")]
+        [InlineData("AUTH PLAIN1")]
+        [InlineData("AUTH PLAIN-CLIENTTOKEN dGVzdA==")]
+        public void Auth_WithATextAttachedToTheMethod_IsAnotherMethod(string line)
+        {
+            // the server took the character behind PLAIN or LOGIN for the separator, whatever it was
+            var successful = TryMake(line, out var command, out var errorResponse);
+
+            Assert.False(successful);
+            Assert.Null(command);
+            Assert.Equal(SmtpReplyCode.CommandParameterNotImplemented, errorResponse.ReplyCode);
+        }
+
+        [Theory]
+        [InlineData("AUTH PLAIN dGVzdAB0ZXN0AHRlc3Q= more")]
+        [InlineData("AUTH PLAIN dGVzdAB0ZXN0AHRlc3Q=more")]
+        [InlineData("AUTH PLAIN dGVzdAB0ZXN0AHRlc3Q===")]
+        [InlineData("AUTH LOGIN dGVzdA== dGVzdA==")]
+        public void Auth_WithATextBehindTheResponse_IsRejected(string line)
+        {
+            // the text was ignored: the server authenticated with the first part of the line
+            var successful = TryMake(line, out var command, out var errorResponse);
+
+            Assert.False(successful);
+            Assert.Null(command);
+            Assert.Equal(SmtpReplyCode.SyntaxError, errorResponse.ReplyCode);
+        }
+
+        [Theory]
+        [InlineData("AUTH PLAIN dGVzdAB0ZXN0AHRlc3Q=", "dGVzdAB0ZXN0AHRlc3Q=")]
+        [InlineData("AUTH PLAIN  dGVzdAB0ZXN0AHRlc3Q=", "dGVzdAB0ZXN0AHRlc3Q=")]
+        [InlineData("AUTH PLAIN dGVzdAB0ZXN0AHRlc3Q= ", "dGVzdAB0ZXN0AHRlc3Q=")]
+        [InlineData("auth  plain", null)]
+        [InlineData("AUTH LOGIN  ", null)]
+        public void Auth_IsReadWithWhitespaceBetweenItsParts(string line, string? response)
+        {
+            Assert.True(TryMake(line, out var command, out var errorResponse), errorResponse?.Message);
+            Assert.Equal(response, Assert.IsType<AuthCommand>(command).Parameter);
+        }
+
+        [Theory]
+        [InlineData("EHLO WIN_SERVER01")]
+        [InlineData("HELO my_host.example.com")]
+        public void Helo_WithAHostNameThatIsNotAValidDomain_IsAccepted(string line)
+        {
+            // an underscore is not allowed in a domain, a client with such a host name is served nevertheless
+            Assert.True(TryMake(line, out var command, out var errorResponse), errorResponse?.Message);
+            Assert.NotNull(command);
+        }
+
+        [Theory]
         [InlineData("NOOP")]
         [InlineData("NOOP keepalive")]
         public void Noop_CanBeFollowedByAText(string line)

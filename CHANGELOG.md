@@ -17,6 +17,8 @@
 - `MailboxExtensionMethods.AsAddress` quotes the user of an address when that is required, e.g. `"a@b"@example.com`.
 - Malformed commands that were accepted are rejected with `501`: malformed or repeated MAIL parameters, a SIZE that is not a number, text after the address of RCPT, control characters in a command.
 - AUTH PLAIN on behalf of another identity (authzid) is rejected, as is authentication data that is not valid Base64.
+- The name of a command has to be followed by whitespace or by the end of the line. `HELO[127.0.0.1]` or `EHLO1.2.3.4` were accepted and are answered with `502` like every other unknown command.
+- The method of AUTH has to be followed by whitespace, `AUTH PLAIN=...` or `AUTH LOGIN;` were accepted and are answered with `504`. A text behind the initial response was ignored and is rejected with `501`. More than one whitespace character in front of the initial response is accepted.
 - The library no longer makes its internals visible to an assembly named `SampleApp`.
 
 ### Removed
