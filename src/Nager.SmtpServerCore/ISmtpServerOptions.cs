@@ -56,6 +56,13 @@ namespace Nager.SmtpServerCore
         int MaxLineLength { get; }
 
         /// <summary>
+        /// Gets a value indicating whether a message may contain a CR or LF that is not part of a CRLF.
+        /// Such a message is rejected by default: a server or client that treats a single LF as the end of a line
+        /// reads the content differently, which can be used to hide a second message inside the first one (SMTP smuggling).
+        /// </summary>
+        bool AllowBareNewlines { get; }
+
+        /// <summary>
         /// Gets the custom SMTP greeting message that the server sends immediately after a client connects,
         /// typically as the initial "220" response. The message can be dynamically generated based on the session context.
         /// If not set, a default greeting will be used (e.g., "220 mail.example.com ESMTP ready").

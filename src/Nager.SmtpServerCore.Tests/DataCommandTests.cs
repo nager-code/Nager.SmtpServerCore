@@ -189,6 +189,22 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal(".first\r\n.second\r\nthird", Assert.Single(messageStore.Messages));
         }
 
+        [Fact]
+        public async Task ConnectionClosedBeforeTheEndOfTheMessage_IsNotAStoreFailure()
+        {
+            var messageStore = new CapturingMessageStore();
+            var smtp = SmtpTestSession.Create("Subject: test\r\n\r\nthe connection is closed in the middle of the mess", messageStore);
+            var reported = new List<SmtpResponseException>();
+            smtp.Context.ResponseException += (_, args) => reported.Add(args.Exception);
+
+            var successful = await smtp.ExecuteDataCommandAsync();
+
+            Assert.False(successful);
+            Assert.Empty(messageStore.Messages);
+            Assert.Empty(reported);
+            Assert.DoesNotContain("554", smtp.ServerOutput);
+        }
+
         // ----- test infrastructure -----
 
         static SmtpResponseException Reject(SmtpReplyCode code, string message)

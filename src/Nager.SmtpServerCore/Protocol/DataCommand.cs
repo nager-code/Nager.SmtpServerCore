@@ -17,6 +17,8 @@ namespace Nager.SmtpServerCore.Protocol
         /// </summary>
         public const string Command = "DATA";
 
+        static readonly SmtpResponse BareNewlineNotAllowed = new SmtpResponse(SmtpReplyCode.TransactionFailed, "a line of the message must end with CRLF, a bare CR or LF is not allowed");
+
         /// <summary>
         /// Constructor.
         /// </summary>
@@ -48,11 +50,22 @@ namespace Nager.SmtpServerCore.Protocol
                 await context.Pipe.Input.ReadDotBlockAsync(
                     async buffer =>
                     {
+                        if (context.ServerOptions.AllowBareNewlines == false && buffer.ContainsBareNewline())
+                        {
+                            throw new SmtpResponseException(BareNewlineNotAllowed);
+                        }
+
                         // ReSharper disable once AccessToDisposedClosure
                         response = await container.Instance.SaveAsync(context, context.Transaction, buffer, cancellationToken).ConfigureAwait(false);
                     },
                     context.ServerOptions.MaxMessageSizeOptions,
                     cancellationToken).ConfigureAwait(false);
+
+                if (response == null)
+                {
+                    // the connection has been closed before the end of the message
+                    return false;
+                }
 
                 await context.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
             }

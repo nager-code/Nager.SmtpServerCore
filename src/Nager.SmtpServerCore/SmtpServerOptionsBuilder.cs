@@ -206,6 +206,23 @@ namespace Nager.SmtpServerCore
         }
 
         /// <summary>
+        /// Sets a value indicating whether a message may contain a CR or LF that is not part of a CRLF.
+        /// </summary>
+        /// <param name="value">true to accept such a message, false to reject it with a 554 reply (the default).</param>
+        /// <returns>An OptionsBuilder to continue building on.</returns>
+        /// <remarks>
+        /// RFC 5321 does not allow a bare CR or LF. Only accept them when you have to receive messages from a client that is known to send them
+        /// and when nothing that processes the stored message treats a single LF as the end of a line, otherwise a second message can be
+        /// hidden inside the content of the first one (SMTP smuggling).
+        /// </remarks>
+        public SmtpServerOptionsBuilder AllowBareNewlines(bool value = true)
+        {
+            _setters.Add(options => options.AllowBareNewlines = value);
+
+            return this;
+        }
+
+        /// <summary>
         /// Sets the custom SMTP greeting message sent to the client upon connection,
         /// typically returned as the initial "220" response.
         /// </summary>
@@ -255,6 +272,9 @@ namespace Nager.SmtpServerCore
 
             /// <inheritdoc/>
             public int MaxLineLength { get; set; }
+
+            /// <inheritdoc/>
+            public bool AllowBareNewlines { get; set; }
 
             /// <inheritdoc/>
             public Func<ISessionContext, string> CustomSmtpGreeting { get; set; }
