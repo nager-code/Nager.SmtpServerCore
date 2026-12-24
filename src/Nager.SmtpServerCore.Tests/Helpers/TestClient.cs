@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,6 +27,11 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         }
 
         public Socket Socket => _tcpClient.Client;
+
+        /// <summary>
+        /// The protocol that has been negotiated with <see cref="UpgradeToTlsAsync"/>, null as long as the connection is not protected.
+        /// </summary>
+        public SslProtocols? SslProtocol => (_stream as SslStream)?.SslProtocol;
 
         /// <summary>
         /// Sends the text without waiting for a reply.

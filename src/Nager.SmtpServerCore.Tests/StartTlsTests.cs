@@ -2,6 +2,8 @@
 using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
 using System;
+using System.Net.Security;
+using System.Security.Authentication;
 using System.Text;
 using System.Threading.Tasks;
 using Xunit;
@@ -55,6 +57,30 @@ namespace Nager.SmtpServerCore.Tests
             // STARTTLS is not offered a second time
             Assert.DoesNotContain("STARTTLS", await client.CommandAsync("EHLO client"));
             Assert.Equal("250 Ok", await client.SendMessageAsync());
+        }
+
+        [Fact]
+        public void DefaultEndpoint_SupportsTls12AndTls13()
+        {
+            var protocols = new EndpointDefinitionBuilder().Build().SupportedSslProtocols;
+
+            Assert.Equal(SslProtocols.Tls12 | SslProtocols.Tls13, protocols);
+        }
+
+        [Theory]
+        [InlineData(SslProtocols.Tls12)]
+        [InlineData(SslProtocols.Tls13)]
+        public async Task DefaultEndpoint_AcceptsAClientThatOnlySupports(SslProtocols protocol)
+        {
+            using var certificate = TestServer.CreateCertificate();
+            await using var server = TestServer.Start(endpoint => endpoint.IsSecure(true).Certificate(certificate));
+            using var client = await server.ConnectAsync();
+
+            // only TLS 1.2 was enabled, a client that requires TLS 1.3 could not connect
+            await client.UpgradeToTlsAsync(new SslClientAuthenticationOptions { EnabledSslProtocols = protocol });
+
+            Assert.Equal(protocol, client.SslProtocol);
+            Assert.StartsWith("220 ", await client.ReadReplyAsync());
         }
     }
 }

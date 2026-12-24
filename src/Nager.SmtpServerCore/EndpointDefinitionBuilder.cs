@@ -14,6 +14,14 @@ namespace Nager.SmtpServerCore
         readonly List<Action<EndpointDefinition>> _setters = new List<Action<EndpointDefinition>>();
 
         /// <summary>
+        /// The SSL protocols that are supported by default: TLS 1.2 and TLS 1.3.
+        /// </summary>
+        public const SslProtocols DefaultSupportedSslProtocols = SslProtocols.Tls12 | Tls13;
+
+        // .NET Standard 2.1 does not define SslProtocols.Tls13, the runtimes that implement it know the value
+        const SslProtocols Tls13 = (SslProtocols)12288;
+
+        /// <summary>
         /// Build the endpoint definition.
         /// </summary>
         /// <returns>The endpoint definition that was built.</returns>
@@ -22,7 +30,7 @@ namespace Nager.SmtpServerCore
             var definition = new EndpointDefinition
             {
                 SessionTimeout = TimeSpan.FromMinutes(2),
-                SupportedSslProtocols = SslProtocols.Tls12,
+                SupportedSslProtocols = DefaultSupportedSslProtocols,
             };
 
             _setters.ForEach(setter => setter(definition));
@@ -137,9 +145,9 @@ namespace Nager.SmtpServerCore
         }
 
         /// <summary>
-        /// Sets the supported SSL protocols.
+        /// Sets the supported SSL protocols, the default is <see cref="DefaultSupportedSslProtocols"/>.
         /// </summary>
-        /// <param name="value">The supported SSL protocols.</param>
+        /// <param name="value">The supported SSL protocols, <see cref="SslProtocols.None"/> leaves the choice to the operating system.</param>
         /// <returns>A EndpointDefinitionBuilder to continue building on.</returns>
         public EndpointDefinitionBuilder SupportedSslProtocols(SslProtocols value)
         {

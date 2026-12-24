@@ -40,7 +40,7 @@ namespace Nager.SmtpServerCore
         ICertificateFactory CertificateFactory { get; }
 
         /// <summary>
-        /// The supported SSL protocols.
+        /// The supported SSL protocols, TLS 1.2 and TLS 1.3 by default.
         /// </summary>
         SslProtocols SupportedSslProtocols { get; }
     }
