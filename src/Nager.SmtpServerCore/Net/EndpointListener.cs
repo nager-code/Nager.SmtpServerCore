@@ -50,7 +50,13 @@ namespace Nager.SmtpServerCore.Net
             var tcpClient = await _tcpListener.AcceptTcpClientAsync().WithCancellation(cancellationToken).ConfigureAwait(false);
 #endif
 
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // the connection has been accepted while the listener was stopped, nobody is going to use it
+                tcpClient.Dispose();
+
+                cancellationToken.ThrowIfCancellationRequested();
+            }
 
             context.Properties.Add(LocalEndPointKey, _tcpListener.LocalEndpoint);
             context.Properties.Add(RemoteEndPointKey, tcpClient.Client.RemoteEndPoint);

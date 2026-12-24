@@ -49,16 +49,13 @@ namespace Nager.SmtpServerCore
 
             try
             {
+                // the slots are handed out in the order in which the connections have been accepted
                 await _sessionLimitSemaphore.WaitAsync(linkedTokenSource.Token).ConfigureAwait(false);
                 sessionSlotAcquired = true;
 
-                _smtpServer.OnSessionCreated(new SessionEventArgs(handle.SessionContext));
-
-                await UpgradeAsync(handle, linkedTokenSource.Token);
-
-                linkedTokenSource.Token.ThrowIfCancellationRequested();
-
-                await handle.Session.RunAsync(linkedTokenSource.Token);
+                // When a slot is free, nothing has been awaited up to here and this method still runs on its caller, which is the loop that
+                // accepts the connections. The session and the event handlers of the application must not hold up that loop.
+                await Task.Run(() => RunSessionAsync(handle, linkedTokenSource.Token)).ConfigureAwait(false);
 
                 _smtpServer.OnSessionCompleted(new SessionEventArgs(handle.SessionContext));
             }
@@ -72,15 +69,63 @@ namespace Nager.SmtpServerCore
             }
             finally
             {
-                await handle.SessionContext.Pipe.Input.CompleteAsync().ConfigureAwait(false);
+                // whatever happens here, the connection has to be closed and the slot has to be released
+                try
+                {
+                    await handle.SessionContext.Pipe.Input.CompleteAsync().ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                }
 
-                handle.SessionContext.Pipe.Dispose();
+                try
+                {
+                    handle.SessionContext.Pipe.Dispose();
+                }
+                catch (Exception)
+                {
+                }
 
                 if (sessionSlotAcquired)
                 {
-                    _sessionLimitSemaphore.Release();
+                    try
+                    {
+                        _sessionLimitSemaphore.Release();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // the server has been disposed while the session was running
+                    }
                 }
             }
+        }
+
+        async Task RunSessionAsync(SmtpSessionHandle handle, CancellationToken cancellationToken)
+        {
+            _smtpServer.OnSessionCreated(new SessionEventArgs(handle.SessionContext));
+
+            await UpgradeAsync(handle, cancellationToken).ConfigureAwait(false);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await handle.Session.RunAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Waits until a session that is started now does not have to wait for another session to end.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>A task that completes when a session slot is free.</returns>
+        internal async Task WaitForFreeSlotAsync(CancellationToken cancellationToken)
+        {
+            if (_sessionLimitSemaphore.CurrentCount > 0)
+            {
+                return;
+            }
+
+            await _sessionLimitSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            _sessionLimitSemaphore.Release();
         }
 
         async Task UpgradeAsync(SmtpSessionHandle handle, CancellationToken cancellationToken)

@@ -74,8 +74,16 @@ namespace Nager.SmtpServerCore.IO
             {
                 if (disposing)
                 {
-                    _disposeAction();
-                    _stream = null;
+                    try
+                    {
+                        // usually the stream has already been disposed with the reader, this also releases the TLS session when it has not been
+                        _stream?.Dispose();
+                    }
+                    finally
+                    {
+                        _disposeAction();
+                        _stream = null;
+                    }
                 }
 
                 _disposed = true;

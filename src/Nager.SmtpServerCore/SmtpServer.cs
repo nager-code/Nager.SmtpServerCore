@@ -1,6 +1,7 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.Net;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,7 +37,11 @@ namespace Nager.SmtpServerCore
         readonly IServiceProvider _serviceProvider;
         readonly IEndpointListenerFactory _endpointListenerFactory;
         readonly SmtpSessionManager _sessionManager;
+        static readonly TimeSpan MinAcceptRetryDelay = TimeSpan.FromMilliseconds(10);
+        static readonly TimeSpan MaxAcceptRetryDelay = TimeSpan.FromSeconds(1);
+
         readonly CancellationTokenSource _shutdownTokenSource = new CancellationTokenSource();
+        readonly CancellationTokenSource _disposeTokenSource = new CancellationTokenSource();
         readonly TaskCompletionSource<bool> _shutdownTask = new TaskCompletionSource<bool>();
         bool _disposed = false;
 
@@ -70,6 +75,7 @@ namespace Nager.SmtpServerCore
                 try
                 {
                     _shutdownTokenSource.Cancel();
+                    _disposeTokenSource.Cancel();
                 }
                 catch (ObjectDisposedException)
                 {
@@ -77,6 +83,7 @@ namespace Nager.SmtpServerCore
 
                 _sessionManager.Dispose();
                 _shutdownTokenSource.Dispose();
+                _disposeTokenSource.Dispose();
             }
 
             _disposed = true;
@@ -121,18 +128,44 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Starts the SMTP server.
         /// </summary>
-        /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>A task which performs the operation.</returns>
+        /// <param name="cancellationToken">The cancellation token, when it is cancelled the server stops listening and the active sessions are cancelled.</param>
+        /// <returns>A task that completes when the server has stopped listening and all sessions have ended.</returns>
         /// <exception cref="InvalidOperationException">The options are not valid, e.g. a secure endpoint has no certificate.</exception>
+        /// <remarks>The task fails when one of the endpoints cannot be opened, e.g. because its port is already in use.</remarks>
         public async Task StartAsync(CancellationToken cancellationToken)
         {
             ValidateOptions();
 
-            var tasks = _options.Endpoints.Select(e => ListenAsync(e, cancellationToken));
+            // The listeners can be stopped either by the caller cancelling the CancellationToken used when starting the server, or when calling
+            // the shutdown method. The Shutdown method will stop the listeners and allow any active sessions to finish gracefully.
+            using var listenerTokenSource = CancellationTokenSource.CreateLinkedTokenSource(_shutdownTokenSource.Token, cancellationToken);
 
-            await Task.WhenAll(tasks).ConfigureAwait(false);
+            // The sessions are only cancelled by the caller, or when the server is disposed.
+            using var sessionTokenSource = CancellationTokenSource.CreateLinkedTokenSource(_disposeTokenSource.Token, cancellationToken);
 
-            _shutdownTask.TrySetResult(true);
+            var endpointListeners = new List<KeyValuePair<IEndpointDefinition, IEndpointListener>>();
+
+            try
+            {
+                // every endpoint is opened before the first connection is accepted, so the caller gets to know when one of them is not available
+                foreach (var endpointDefinition in _options.Endpoints)
+                {
+                    endpointListeners.Add(new KeyValuePair<IEndpointDefinition, IEndpointListener>(endpointDefinition, _endpointListenerFactory.CreateListener(endpointDefinition)));
+                }
+
+                var tasks = endpointListeners.Select(e => ListenAsync(e.Key, e.Value, listenerTokenSource.Token, sessionTokenSource.Token));
+
+                await Task.WhenAll(tasks).ConfigureAwait(false);
+            }
+            finally
+            {
+                foreach (var endpointListener in endpointListeners)
+                {
+                    endpointListener.Value.Dispose();
+                }
+
+                _shutdownTask.TrySetResult(true);
+            }
 
             await _sessionManager.WaitAsync().ConfigureAwait(false);
         }
@@ -153,6 +186,8 @@ namespace Nager.SmtpServerCore
 
         /// <summary>
         /// Shutdown the server and allow any active sessions to finish.
+        /// The server stops listening, <see cref="ShutdownTask"/> completes when it has. The task returned by <see cref="StartAsync"/>
+        /// completes when the last session has ended. Cancel the token that has been passed to <see cref="StartAsync"/> to end the sessions as well.
         /// </summary>
         public void Shutdown()
         {
@@ -163,35 +198,51 @@ namespace Nager.SmtpServerCore
         /// Listen for SMTP traffic on the given endpoint.
         /// </summary>
         /// <param name="endpointDefinition">The definition of the endpoint to listen on.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="endpointListener">The listener of the endpoint.</param>
+        /// <param name="listenerToken">The cancellation token that stops the listener.</param>
+        /// <param name="sessionToken">The cancellation token that cancels the sessions.</param>
         /// <returns>A task which performs the operation.</returns>
-        async Task ListenAsync(IEndpointDefinition endpointDefinition, CancellationToken cancellationToken)
+        async Task ListenAsync(IEndpointDefinition endpointDefinition, IEndpointListener endpointListener, CancellationToken listenerToken, CancellationToken sessionToken)
         {
-            // The listener can be stopped either by the caller cancelling the CancellationToken used when starting the server, or when calling
-            // the shutdown method. The Shutdown method will stop the listeners and allow any active sessions to finish gracefully.
-            using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(_shutdownTokenSource.Token, cancellationToken);
+            var retryDelay = TimeSpan.Zero;
 
-            using var endpointListener = _endpointListenerFactory.CreateListener(endpointDefinition);
-
-            while (cancellationTokenSource.Token.IsCancellationRequested == false)
+            while (listenerToken.IsCancellationRequested == false)
             {
                 var sessionContext = new SmtpSessionContext(_serviceProvider, _options, endpointDefinition);
 
                 try
                 {
+                    // A connection is only accepted when a session can be started for it. Until then it waits in the queue of the operating
+                    // system, which has a limited length. Otherwise the server would hold a connection for every client that is waiting.
+                    await _sessionManager.WaitForFreeSlotAsync(listenerToken).ConfigureAwait(false);
+
                     // wait for a client connection
-                    sessionContext.Pipe = await endpointListener.GetPipeAsync(sessionContext, cancellationTokenSource.Token).ConfigureAwait(false);
+                    sessionContext.Pipe = await endpointListener.GetPipeAsync(sessionContext, listenerToken).ConfigureAwait(false);
+
+                    retryDelay = TimeSpan.Zero;
                 }
-                catch (OperationCanceledException) { }
+                catch (OperationCanceledException) when (listenerToken.IsCancellationRequested) { }
                 catch (Exception ex)
                 {
                     OnSessionFaulted(new SessionFaultedEventArgs(sessionContext, ex));
+
+                    // an error that does not go away, e.g. when the process cannot open any more connections, must not keep a processor busy
+                    retryDelay = retryDelay == TimeSpan.Zero
+                        ? MinAcceptRetryDelay
+                        : TimeSpan.FromTicks(Math.Min(retryDelay.Ticks * 2, MaxAcceptRetryDelay.Ticks));
+
+                    try
+                    {
+                        await Task.Delay(retryDelay, listenerToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) { }
+
                     continue;
                 }
 
                 if (sessionContext.Pipe != null)
                 {
-                    _sessionManager.Run(sessionContext, cancellationTokenSource.Token);
+                    _sessionManager.Run(sessionContext, sessionToken);
                 }
             }
         }

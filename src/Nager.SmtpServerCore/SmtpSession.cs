@@ -16,6 +16,7 @@ namespace Nager.SmtpServerCore
     {
         const string BufferKey = "SmtpSession:Buffer";
         static readonly Version AssemblyVersion = typeof(SmtpSession).GetTypeInfo().Assembly.GetName().Version;
+        static readonly TimeSpan FarewellTimeout = TimeSpan.FromSeconds(1);
 
         readonly SmtpStateMachine _stateMachine;
         readonly SmtpSessionContext _context;
@@ -111,7 +112,16 @@ namespace Nager.SmtpServerCore
                 }
                 catch (OperationCanceledException)
                 {
-                    await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ServiceClosingTransmissionChannel, "The session has been cancelled."), CancellationToken.None).ConfigureAwait(false);
+                    // the client gets a moment to receive the farewell, a client that does not read what the server sends must not keep the session alive
+                    using var farewellTimeout = new CancellationTokenSource(FarewellTimeout);
+
+                    try
+                    {
+                        await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ServiceClosingTransmissionChannel, "The session has been cancelled."), farewellTimeout.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
                 }
             }
         }
