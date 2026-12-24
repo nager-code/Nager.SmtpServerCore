@@ -35,14 +35,14 @@ jobs:
       run: dotnet restore
     - name: Build
       working-directory: ./src
-      run: dotnet build --configuration Release --no-restore
+      run: dotnet build --configuration Release --no-restore -p:ContinuousIntegrationBuild=true
     - name: Test
       working-directory: ./src
       run: |
         dotnet test --configuration Release --no-restore --no-build --verbosity normal
     - name: Build project and generate NuGet package
       run: |
-        dotnet pack --configuration Release --output $GITHUB_WORKSPACE/out src/Nager.SmtpServerCore/Nager.SmtpServerCore.csproj
+        dotnet pack --configuration Release -p:ContinuousIntegrationBuild=true --output $GITHUB_WORKSPACE/out src/Nager.SmtpServerCore/Nager.SmtpServerCore.csproj
     - name: NuGet login
       uses: NuGet/login@v1
       id: login

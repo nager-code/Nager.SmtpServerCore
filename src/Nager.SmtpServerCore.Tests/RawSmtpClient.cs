@@ -9,7 +9,8 @@ namespace Nager.SmtpServerCore.Tests
     internal class RawSmtpClient : IDisposable
     {
         private readonly TcpClient _tcpClient;
-        private NetworkStream _networkStream;
+        // set by ConnectAsync
+        private NetworkStream _networkStream = null!;
         private readonly string _host;
         private readonly int _port;
 
@@ -67,7 +68,8 @@ namespace Nager.SmtpServerCore.Tests
                 return receivedData;
             }
 
-            return null;
+            // the connection has been closed
+            return string.Empty;
         }
     }
 }

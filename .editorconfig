@@ -35,3 +35,12 @@ csharp_new_line_before_finally = true
 csharp_prefer_braces = true:suggestion
 csharp_using_directive_placement = outside_namespace:suggestion
 dotnet_sort_system_directives_first = false
+
+[src/Nager.SmtpServerCore/**.cs]
+# The library does not depend on the context it is awaited in, every await says so. Without ConfigureAwait(false) an
+# application with a synchronization context (WPF, WinForms) can deadlock when it blocks on the server.
+dotnet_diagnostic.CA2007.severity = warning
+
+# IMessageTransaction.To and the parameters "to" and "from" of IMailboxFilter are keywords of Visual Basic.
+# Renaming them would break every message store and mailbox filter.
+dotnet_diagnostic.CA1716.severity = none

@@ -39,7 +39,7 @@ namespace Nager.SmtpServerCore.Tests.Mocks
 
         public string Text(string charset = "utf-8")
         {
-            return ((TextPart)MimeMessage.Body).GetText(charset).TrimEnd('\n', '\r');
+            return ((TextPart)MimeMessage.Body!).GetText(charset).TrimEnd('\n', '\r');
         }
 
         public IMessageTransaction Transaction { get; }

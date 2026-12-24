@@ -19,10 +19,7 @@ namespace Nager.SmtpServerCore.Tracing
         /// <param name="output">The output stream to write the command execution to.</param>
         public TracingSmtpCommandVisitor(TextWriter output)
         {
-            if (output == null)
-            {
-                throw new ArgumentException(nameof(output));
-            }
+            ArgumentNullException.ThrowIfNull(output);
 
             _output = output;
         }

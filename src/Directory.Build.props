@@ -1,0 +1,8 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- a warning fails the build of the continuous integration (-p:ContinuousIntegrationBuild=true), it does not stop anybody working locally -->
+    <TreatWarningsAsErrors Condition="'$(ContinuousIntegrationBuild)' == 'true'">true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+</Project>

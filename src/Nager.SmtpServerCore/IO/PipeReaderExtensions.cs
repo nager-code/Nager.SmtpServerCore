@@ -30,12 +30,9 @@ namespace Nager.SmtpServerCore.IO
         /// <returns>The value that was read from the buffer.</returns>
         static async ValueTask ReadUntilAsync(PipeReader reader, byte[] sequence, Func<ReadOnlySequence<byte>, Task> func, IMaxMessageSizeOptions maxMessageSizeOptions, long maxLength, CancellationToken cancellationToken)
         {
-            if (reader == null)
-            {
-                throw new ArgumentNullException(nameof(reader));
-            }
+            ArgumentNullException.ThrowIfNull(reader);
 
-            var read = await reader.ReadAsync(cancellationToken);
+            var read = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
             var head = read.Buffer.Start;
 
             while (read.IsCanceled == false && read.IsCompleted == false && read.Buffer.IsEmpty == false)
@@ -56,7 +53,7 @@ namespace Nager.SmtpServerCore.IO
 
                     try
                     {
-                        await func(read.Buffer.Slice(read.Buffer.Start, head));
+                        await func(read.Buffer.Slice(read.Buffer.Start, head)).ConfigureAwait(false);
                     }
                     finally
                     {
@@ -75,7 +72,7 @@ namespace Nager.SmtpServerCore.IO
 
                 reader.AdvanceTo(read.Buffer.Start, read.Buffer.End);
 
-                read = await reader.ReadAsync(cancellationToken);
+                read = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -90,10 +87,7 @@ namespace Nager.SmtpServerCore.IO
         /// <returns>A task that can be used to wait on the operation on complete.</returns>
         internal static ValueTask ReadLineAsync(this PipeReader reader, Func<ReadOnlySequence<byte>, Task> func, IMaxMessageSizeOptions maxMessageSizeOptions, int maxLineLength, CancellationToken cancellationToken = default)
         {
-            if (reader == null)
-            {
-                throw new ArgumentNullException(nameof(reader));
-            }
+            ArgumentNullException.ThrowIfNull(reader);
 
             return ReadUntilAsync(reader, CRLF, func, maxMessageSizeOptions, maxLineLength, cancellationToken);
         }
@@ -108,10 +102,7 @@ namespace Nager.SmtpServerCore.IO
         /// <returns>A task that can be used to wait on the operation on complete.</returns>
         internal static ValueTask<string> ReadLineAsync(this PipeReader reader, IMaxMessageSizeOptions maxMessageSizeOptions, int maxLineLength, CancellationToken cancellationToken = default)
         {
-            if (reader == null)
-            {
-                throw new ArgumentNullException(nameof(reader));
-            }
+            ArgumentNullException.ThrowIfNull(reader);
 
             return reader.ReadLineAsync(Encoding.ASCII, maxMessageSizeOptions, maxLineLength, cancellationToken);
         }
@@ -127,10 +118,7 @@ namespace Nager.SmtpServerCore.IO
         /// <returns>A task that can be used to wait on the operation on complete.</returns>
         internal static async ValueTask<string> ReadLineAsync(this PipeReader reader, Encoding encoding, IMaxMessageSizeOptions maxMessageSizeOptions, int maxLineLength, CancellationToken cancellationToken = default)
         {
-            if (reader == null)
-            {
-                throw new ArgumentNullException(nameof(reader));
-            }
+            ArgumentNullException.ThrowIfNull(reader);
 
             var text = string.Empty;
 
@@ -143,7 +131,7 @@ namespace Nager.SmtpServerCore.IO
                 },
                 maxMessageSizeOptions,
                 maxLineLength,
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
 
             return text;
         }
@@ -158,13 +146,10 @@ namespace Nager.SmtpServerCore.IO
         /// <returns>The value that was read from the buffer.</returns>
         internal static async ValueTask ReadDotBlockAsync(this PipeReader reader, Func<ReadOnlySequence<byte>, Task> func, IMaxMessageSizeOptions maxMessageSizeOptions, CancellationToken cancellationToken = default)
         {
-            if (reader == null)
-            {
-                throw new ArgumentNullException(nameof(reader));
-            }
+            ArgumentNullException.ThrowIfNull(reader);
 
             // the block starts at the beginning of a line: a dot that is followed by CRLF ends it right away, the message has no content
-            var read = await reader.ReadAtLeastAsync(EmptyDotBlock.Length, cancellationToken);
+            var read = await reader.ReadAtLeastAsync(EmptyDotBlock.Length, cancellationToken).ConfigureAwait(false);
 
             if (StartsWith(read.Buffer, EmptyDotBlock))
             {
@@ -172,7 +157,7 @@ namespace Nager.SmtpServerCore.IO
 
                 try
                 {
-                    await func(ReadOnlySequence<byte>.Empty);
+                    await func(ReadOnlySequence<byte>.Empty).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -196,7 +181,7 @@ namespace Nager.SmtpServerCore.IO
                 },
                 maxMessageSizeOptions,
                 0,
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
 
             static bool StartsWith(ReadOnlySequence<byte> buffer, byte[] value)
             {

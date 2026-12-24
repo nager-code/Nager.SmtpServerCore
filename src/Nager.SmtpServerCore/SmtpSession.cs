@@ -124,7 +124,7 @@ namespace Nager.SmtpServerCore
             }
         }
 
-        async ValueTask<SmtpCommand?> ReadCommandAsync(ISessionContext context, CancellationToken cancellationToken)
+        async ValueTask<SmtpCommand?> ReadCommandAsync(SmtpSessionContext context, CancellationToken cancellationToken)
         {
             var timeout = new CancellationTokenSource(context.ServerOptions.CommandWaitTimeout);
 
@@ -193,7 +193,7 @@ namespace Nager.SmtpServerCore
         {
             context.RaiseCommandExecuting(command);
 
-            var result = await command.ExecuteAsync(context, cancellationToken);
+            var result = await command.ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
 
             context.RaiseCommandExecuted(command);
 

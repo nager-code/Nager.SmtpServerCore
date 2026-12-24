@@ -52,7 +52,7 @@ namespace Nager.SmtpServerCore.IO
                         EnabledSslProtocols = protocols,
                         CertificateRevocationCheckMode = X509RevocationMode.Online
                     },
-                    cancellationToken);
+                    cancellationToken).ConfigureAwait(false);
             }
             catch
             {
@@ -101,12 +101,12 @@ namespace Nager.SmtpServerCore.IO
         }
 
         /// <summary>
-        /// Gets the <see cref="T:System.IO.Pipelines.PipeReader" /> half of the duplex pipe.
+        /// Gets the <see cref="PipeReader" /> half of the duplex pipe.
         /// </summary>
         public PipeReader Input { get; private set; }
 
         /// <summary>
-        /// Gets the <see cref="T:System.IO.Pipelines.PipeWriter" /> half of the duplex pipe.
+        /// Gets the <see cref="PipeWriter" /> half of the duplex pipe.
         /// </summary>
         public PipeWriter Output { get; private set; }
 

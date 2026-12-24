@@ -6,10 +6,7 @@ namespace Nager.SmtpServerCore.ComponentModel
     {
         internal static TService GetServiceOrDefault<TService>(this IServiceProvider serviceProvider, TService @default) where TService : class
         {
-            if (serviceProvider == null)
-            {
-                throw new ArgumentNullException(nameof(serviceProvider));
-            }
+            ArgumentNullException.ThrowIfNull(serviceProvider);
 
             return serviceProvider.GetService(typeof(TService)) as TService ?? @default;
         }
@@ -21,10 +18,7 @@ namespace Nager.SmtpServerCore.ComponentModel
             where TService : class
             where TServiceFactory : ISessionContextInstanceFactory<TService>
         {
-            if (serviceProvider == null)
-            {
-                throw new ArgumentNullException(nameof(serviceProvider));
-            }
+            ArgumentNullException.ThrowIfNull(serviceProvider);
 
             return serviceProvider.GetService(typeof(TServiceFactory)) != null || serviceProvider.GetService(typeof(TService)) != null;
         }
@@ -38,10 +32,7 @@ namespace Nager.SmtpServerCore.ComponentModel
             where TService : class
             where TServiceFactory : ISessionContextInstanceFactory<TService>
         {
-            if (serviceProvider == null)
-            {
-                throw new ArgumentNullException(nameof(serviceProvider));
-            }
+            ArgumentNullException.ThrowIfNull(serviceProvider);
 
             if (serviceProvider.GetService(typeof(TServiceFactory)) is TServiceFactory sessionFactory)
             {

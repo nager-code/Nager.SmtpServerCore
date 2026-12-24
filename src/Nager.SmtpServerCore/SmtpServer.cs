@@ -43,7 +43,7 @@ namespace Nager.SmtpServerCore
         readonly CancellationTokenSource _shutdownTokenSource = new CancellationTokenSource();
         readonly CancellationTokenSource _disposeTokenSource = new CancellationTokenSource();
         readonly TaskCompletionSource<bool> _shutdownTask = new TaskCompletionSource<bool>();
-        bool _disposed = false;
+        bool _disposed;
 
         /// <summary>
         /// Constructor.
@@ -52,15 +52,9 @@ namespace Nager.SmtpServerCore
         /// <param name="serviceProvider">The service provider to use when resolving services.</param>
         public SmtpServer(ISmtpServerOptions options, IServiceProvider serviceProvider)
         {
-            if (options == null)
-            {
-                throw new ArgumentNullException(nameof(options));
-            }
+            ArgumentNullException.ThrowIfNull(options);
 
-            if (serviceProvider == null)
-            {
-                throw new ArgumentNullException(nameof(serviceProvider));
-            }
+            ArgumentNullException.ThrowIfNull(serviceProvider);
 
             if (options.MaxConcurrentSessions <= 0)
             {

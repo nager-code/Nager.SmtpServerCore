@@ -34,10 +34,7 @@ namespace Nager.SmtpServerCore.Mail
         /// <returns>The address string that represents the mailbox.</returns>
         public static string? AsAddress(this IMailbox mailbox)
         {
-            if (mailbox == null)
-            {
-                throw new ArgumentNullException(nameof(mailbox));
-            }
+            ArgumentNullException.ThrowIfNull(mailbox);
 
             if (string.IsNullOrWhiteSpace(mailbox.User) && string.IsNullOrWhiteSpace(mailbox.Host))
             {

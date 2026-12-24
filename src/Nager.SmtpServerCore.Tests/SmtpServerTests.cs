@@ -332,7 +332,7 @@ namespace Nager.SmtpServerCore.Tests
             {
                 ISessionContext? sessionContext = null;
                 var sessionCreatedHandler = new EventHandler<SessionEventArgs>(
-                    delegate (object sender, SessionEventArgs args)
+                    delegate (object? sender, SessionEventArgs args)
                     {
                         sessionContext = args.Context;
                     });
@@ -343,7 +343,7 @@ namespace Nager.SmtpServerCore.Tests
 
                 disposable.Server.SessionCreated -= sessionCreatedHandler;
 
-                Assert.False(sessionContext.Pipe.IsSecure);
+                Assert.False(sessionContext!.Pipe.IsSecure);
             }
         }
 
@@ -354,7 +354,7 @@ namespace Nager.SmtpServerCore.Tests
 
             var isSecure = false;
             var sessionCreatedHandler = new EventHandler<SessionEventArgs>(
-                delegate (object sender, SessionEventArgs args)
+                delegate (object? sender, SessionEventArgs args)
                 {
                     args.Context.CommandExecuted += (_, commandArgs) =>
                     {
@@ -378,7 +378,7 @@ namespace Nager.SmtpServerCore.Tests
 
             var isSecure = false;
             var sessionCreatedHandler = new EventHandler<SessionEventArgs>(
-                delegate (object sender, SessionEventArgs args)
+                delegate (object? sender, SessionEventArgs args)
                 {
                     args.Context.CommandExecuted += (_, commandArgs) =>
                     {
@@ -395,7 +395,7 @@ namespace Nager.SmtpServerCore.Tests
             Assert.True(isSecure);
         }
 
-        public static bool ValidateServerCertificate(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors sslPolicyErrors)
+        public static bool ValidateServerCertificate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors sslPolicyErrors)
         {
             return true;
         }
@@ -475,9 +475,9 @@ namespace Nager.SmtpServerCore.Tests
                 services => services.Add(userAuthenticator));
 
             var isSecure = false;
-            ISessionContext sessionContext = null;
+            ISessionContext? sessionContext = null;
             var sessionCreatedHandler = new EventHandler<SessionEventArgs>(
-                delegate (object sender, SessionEventArgs args)
+                delegate (object? sender, SessionEventArgs args)
                 {
                     sessionContext = args.Context;
                     sessionContext.CommandExecuted += (_, commandArgs) =>
@@ -493,7 +493,7 @@ namespace Nager.SmtpServerCore.Tests
             disposable.Server.SessionCreated -= sessionCreatedHandler;
 
             Assert.True(isSecure);
-            Assert.True(sessionContext.Authentication.IsAuthenticated);
+            Assert.True(sessionContext!.Authentication.IsAuthenticated);
         }
 
         [Fact]

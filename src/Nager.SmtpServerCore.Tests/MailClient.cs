@@ -9,14 +9,14 @@ namespace Nager.SmtpServerCore.Tests
     internal static class MailClient
     {
         public static MimeMessage Message(
-            string from = null,
-            string to = null,
-            string cc = null,
-            string bcc = null,
-            string subject = null,
-            string text = null,
+            string? from = null,
+            string? to = null,
+            string? cc = null,
+            string? bcc = null,
+            string? subject = null,
+            string? text = null,
             string charset = "utf-8",
-            MimeEntity body = null)
+            MimeEntity? body = null)
         {
             var message = new MimeMessage();
 
@@ -62,9 +62,9 @@ namespace Nager.SmtpServerCore.Tests
         }
 
         public static void Send(
-            MimeMessage message = null,
-            string user = null,
-            string password = null)
+            MimeMessage? message = null,
+            string? user = null,
+            string? password = null)
         {
             message ??= Message();
 

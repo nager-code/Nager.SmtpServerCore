@@ -110,7 +110,7 @@ namespace Nager.SmtpServerCore.Mail
                 || (ch >= 'a' && ch <= 'z')
                 || (ch >= 'A' && ch <= 'Z')
                 || (ch >= '0' && ch <= '9')
-                || "!#$%&'*+-/=?^_`{|}~".IndexOf(ch) >= 0;
+                || "!#$%&'*+-/=?^_`{|}~".Contains(ch);
         }
     }
 }

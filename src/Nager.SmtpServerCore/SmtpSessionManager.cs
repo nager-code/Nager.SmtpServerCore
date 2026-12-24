@@ -11,7 +11,7 @@ namespace Nager.SmtpServerCore
         readonly SmtpServer _smtpServer;
         readonly ConcurrentDictionary<Guid, SmtpSessionHandle> _sessions = new ConcurrentDictionary<Guid, SmtpSessionHandle>();
         readonly SemaphoreSlim _sessionLimitSemaphore;
-        bool _disposed = false;
+        bool _disposed;
 
         internal SmtpSessionManager(SmtpServer smtpServer, int maxConcurrentSessions)
         {
@@ -36,10 +36,12 @@ namespace Nager.SmtpServerCore
             var handle = new SmtpSessionHandle(new SmtpSession(sessionContext), sessionContext);
             Add(handle);
 
-            handle.CompletionTask = RunAsync(handle, cancellationToken).ContinueWith(task =>
-            {
-                Remove(handle);
-            });
+            // the session is removed whatever happens, also when the token has been cancelled
+            handle.CompletionTask = RunAsync(handle, cancellationToken).ContinueWith(
+                task => Remove(handle),
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
         }
 
         async Task RunAsync(SmtpSessionHandle handle, CancellationToken cancellationToken)
@@ -58,7 +60,8 @@ namespace Nager.SmtpServerCore
 
                 // When a slot is free, nothing has been awaited up to here and this method still runs on its caller, which is the loop that
                 // accepts the connections. The session and the event handlers of the application must not hold up that loop.
-                await Task.Run(() => RunSessionAsync(handle, linkedTokenSource.Token)).ConfigureAwait(false);
+                // The token is not passed to Task.Run: every session raises SessionCreated, also one that is cancelled right away.
+                await Task.Run(() => RunSessionAsync(handle, linkedTokenSource.Token), CancellationToken.None).ConfigureAwait(false);
 
                 _smtpServer.OnSessionCompleted(new SessionEventArgs(handle.SessionContext));
             }
@@ -124,7 +127,7 @@ namespace Nager.SmtpServerCore
             _sessionLimitSemaphore.Release();
         }
 
-        async Task UpgradeAsync(SmtpSessionHandle handle, CancellationToken cancellationToken)
+        static async Task UpgradeAsync(SmtpSessionHandle handle, CancellationToken cancellationToken)
         {
             var endpoint = handle.SessionContext.EndpointDefinition;
 

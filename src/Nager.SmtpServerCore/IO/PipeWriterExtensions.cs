@@ -19,10 +19,7 @@ namespace Nager.SmtpServerCore.IO
         /// <param name="text">The text to write to the writer.</param>
         internal static void WriteLine(this PipeWriter writer, string text)
         {
-            if (writer == null)
-            {
-                throw new ArgumentNullException(nameof(writer));
-            }
+            ArgumentNullException.ThrowIfNull(writer);
 
             WriteLine(writer, Encoding.ASCII, text);
         }
@@ -35,10 +32,7 @@ namespace Nager.SmtpServerCore.IO
         /// <param name="text">The text to write to the writer.</param>
         static void WriteLine(this PipeWriter writer, Encoding encoding, string text)
         {
-            if (writer == null)
-            {
-                throw new ArgumentNullException(nameof(writer));
-            }
+            ArgumentNullException.ThrowIfNull(writer);
 
             int byteCount = encoding.GetByteCount(text);
             Span<byte> span = writer.GetSpan(byteCount + 2);
@@ -59,10 +53,7 @@ namespace Nager.SmtpServerCore.IO
         /// <returns>A task which performs the operation.</returns>
         public static ValueTask<FlushResult> WriteReplyAsync(this PipeWriter writer, SmtpResponse response, CancellationToken cancellationToken)
         {
-            if (writer == null)
-            {
-                throw new ArgumentNullException(nameof(writer));
-            }
+            ArgumentNullException.ThrowIfNull(writer);
 
             writer.WriteLine($"{(int)response.ReplyCode} {response.Message}");
 
