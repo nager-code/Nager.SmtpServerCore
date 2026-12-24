@@ -73,8 +73,16 @@ namespace Nager.SmtpServerCore.Protocol
                 return;
             }
 
-            throw new NotSupportedException(command.ToString());
+            // a command that the application has added
+            VisitOther(command);
         }
+
+        /// <summary>
+        /// Visit a command that is not a command of the server, i.e. one that the application has added
+        /// with <see cref="SmtpServerOptionsBuilder.Command(SmtpCommandDefinition)"/>. Does nothing unless it is overridden.
+        /// </summary>
+        /// <param name="command">The command that is being visited.</param>
+        protected virtual void VisitOther(SmtpCommand command) { }
 
         /// <summary>
         /// Visit an AUTH command.

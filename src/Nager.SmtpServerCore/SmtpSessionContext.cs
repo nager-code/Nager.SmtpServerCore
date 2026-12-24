@@ -12,6 +12,7 @@ namespace Nager.SmtpServerCore
     {
         readonly ServiceSource _serviceSource;
         SessionServices? _services;
+        SmtpCommandContext? _commandContext;
 
         /// <inheritdoc />
         public Guid SessionId { get; private set; }
@@ -100,6 +101,11 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Gets the clock of the timeouts.
         /// </summary>
+        /// <summary>
+        /// What a command gets when it is executed: this session and its connection.
+        /// </summary>
+        internal SmtpCommandContext CommandContext => _commandContext ??= new SmtpCommandContext(this);
+
         internal TimeProvider TimeProvider => _serviceSource.TimeProvider;
 
         /// <summary>

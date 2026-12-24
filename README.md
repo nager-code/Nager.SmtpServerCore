@@ -172,6 +172,47 @@ smtpServer.SessionCreated += (sender, args) =>
 };
 ```
 
+### Adding a command
+
+The server has the commands HELO, EHLO, MAIL, RCPT, DATA, RSET, NOOP, QUIT, STARTTLS and AUTH. Another command is a class that derives
+from `SmtpCommand`, and a definition that says how the command is read and in which states of a session it is accepted.
+
+```cs
+public sealed class VrfyCommand : SmtpCommand
+{
+    public static readonly SmtpCommandDefinition Definition = new SmtpCommandDefinition(
+        "VRFY",
+        SmtpSessionStates.WaitingForMail | SmtpSessionStates.WithinTransaction | SmtpSessionStates.CanAcceptData,
+        text => text.Length == 0 ? null : new VrfyCommand(text)); // null is answered with "501 syntax error"
+
+    public VrfyCommand(string mailbox) : base("VRFY")
+    {
+        Mailbox = mailbox;
+    }
+
+    public string Mailbox { get; }
+
+    public override async Task<bool> ExecuteAsync(SmtpCommandContext context, CancellationToken cancellationToken)
+    {
+        await context.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.CantVerifyUser, "send some mail, I will try my best"), cancellationToken);
+
+        return true;
+    }
+}
+```
+
+```cs
+var options = new SmtpServerOptionsBuilder()
+    .ServerName("localhost")
+    .Port(25)
+    .Command(VrfyCommand.Definition)
+    .Build();
+```
+
+A definition can also name the state that follows the command (`NextState`), a condition (`CanExecute`, e.g. only for a client that is authenticated)
+and the keyword that announces an extension in the reply to EHLO (`EhloKeyword`).
+A command of the server itself is replaced or wrapped with an `ISmtpCommandFactory`.
+
 ## 📈 Logging, metrics and tracing
 
 The server reports through the interfaces of .NET, so it shows up in OpenTelemetry and in every other tool that reads them.

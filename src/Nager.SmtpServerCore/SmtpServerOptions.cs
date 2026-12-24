@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Nager.SmtpServerCore.Protocol;
+using System;
 using System.Collections.Generic;
 
 namespace Nager.SmtpServerCore
@@ -51,6 +52,18 @@ namespace Nager.SmtpServerCore
         /// The endpoints, the builder adds to this list.
         /// </summary>
         internal List<EndpointDefinition> EndpointList { get; } = new List<EndpointDefinition>();
+
+        /// <summary>
+        /// Gets the commands that the application has added to the commands of SMTP.
+        /// </summary>
+        public IReadOnlyList<SmtpCommandDefinition> Commands => CommandList;
+
+        internal List<SmtpCommandDefinition> CommandList { get; } = new List<SmtpCommandDefinition>();
+
+        /// <summary>
+        /// The commands of SMTP and the commands of the application, for the parser and the state machine of a session.
+        /// </summary>
+        internal SmtpCommandRegistry CommandRegistry { get; set; } = SmtpCommandRegistry.Default;
 
         /// <summary>
         /// The timeout to use when waiting for a command from the client.

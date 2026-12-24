@@ -25,6 +25,18 @@ namespace Nager.SmtpServerCore.Tracing
         }
 
         /// <summary>
+        /// Visit a command that the application has added.
+        /// </summary>
+        /// <param name="command">The command that is being visited.</param>
+        protected override void VisitOther(SmtpCommand command)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+
+            // only the name, the parameters of a command that the library does not know could be confidential
+            _output.WriteLine(command.Name);
+        }
+
+        /// <summary>
         /// Visit an AUTH command.
         /// </summary>
         /// <param name="command">The command that is being visited.</param>

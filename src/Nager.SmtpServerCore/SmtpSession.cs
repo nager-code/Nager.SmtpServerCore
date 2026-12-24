@@ -78,20 +78,16 @@ namespace Nager.SmtpServerCore
                         throw new SmtpResponseException(errorResponse);
                     }
 
-                    var transition = false;
+                    var succeeded = false;
 
                     try
                     {
-                        transition = await ExecuteAsync(command, context, cancellationToken).ConfigureAwait(false);
+                        succeeded = await ExecuteAsync(command, context, cancellationToken).ConfigureAwait(false);
                     }
                     finally
                     {
-                        // the content of a message has been transferred even when the message is not accepted,
-                        // the transaction is over and the client starts the next one with MAIL
-                        if (transition || command is DataCommand)
-                        {
-                            _stateMachine.Transition(context);
-                        }
+                        // a command can change the state although it failed, its definition says so
+                        _stateMachine.Complete(succeeded);
                     }
 
                     retries = _context.ServerOptions.MaxRetryCount;
@@ -160,7 +156,7 @@ namespace Nager.SmtpServerCore
             try
             {
                 // the services of the session are not created before the session runs
-                var parser = _parser ??= new SmtpParser(context.Services.CommandFactory);
+                var parser = _parser ??= new SmtpParser(context.Services.CommandFactory, context.ServerOptions.CommandRegistry);
 
                 SmtpCommand? command = null;
 
@@ -223,7 +219,7 @@ namespace Nager.SmtpServerCore
         {
             context.RaiseCommandExecuting(command);
 
-            var result = await command.ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
+            var result = await command.ExecuteAsync(context.CommandContext, cancellationToken).ConfigureAwait(false);
 
             context.RaiseCommandExecuted(command);
 

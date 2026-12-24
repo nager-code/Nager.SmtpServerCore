@@ -1,7 +1,9 @@
 ﻿using Nager.SmtpServerCore.Authentication;
 using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
+using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +21,14 @@ namespace Nager.SmtpServerCore.Protocol
         public const string Command = "EHLO";
 
         /// <summary>
+        /// The name of the command, how its line is read and the states of a session that it is accepted in.
+        /// </summary>
+        internal static readonly SmtpCommandDefinition Definition = new SmtpCommandDefinition(Command, SmtpSessionStates.Initialized | SmtpSessionStates.WaitingForMail, TryMake)
+        {
+            NextState = SmtpSessionStates.WaitingForMail,
+        };
+
+        /// <summary>
         /// Constructor.
         /// </summary>
         /// <param name="domainOrAddress">The domain name or address literal.</param>
@@ -34,18 +44,20 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>Returns true if the command executed successfully such that the transition to the next state should occur, false 
         /// if the current state is to be maintained.</returns>
-        internal override async Task<bool> ExecuteAsync(SmtpSessionContext context, CancellationToken cancellationToken)
+        public override async Task<bool> ExecuteAsync(SmtpCommandContext context, CancellationToken cancellationToken)
         {
-            var output = new[] { GetGreeting(context) }.Union(GetExtensions(context)).ToArray();
+            var session = context.SessionContext;
+
+            var output = new[] { GetGreeting(session) }.Union(GetExtensions(context)).ToArray();
 
             for (var i = 0; i < output.Length - 1; i++)
             {
-                context.Pipe.Output.WriteLine($"250-{output[i]}");
+                session.Pipe.Output.WriteLine($"250-{output[i]}");
             }
 
-            context.Pipe.Output.WriteLine($"250 {output[output.Length - 1]}");
+            session.Pipe.Output.WriteLine($"250 {output[output.Length - 1]}");
 
-            await context.Pipe.Output.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await session.Pipe.Output.FlushAsync(cancellationToken).ConfigureAwait(false);
 
             return true;
         }
@@ -63,37 +75,41 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Returns the list of extensions that are current for the context.
         /// </summary>
-        /// <param name="context">The session context.</param>
+        /// <param name="context">The context that the command is executed in.</param>
         /// <returns>The list of extensions that are current for the context.</returns>
-        protected virtual IEnumerable<string> GetExtensions(ISessionContext context)
+        protected virtual IEnumerable<string> GetExtensions(SmtpCommandContext context)
         {
+            ArgumentNullException.ThrowIfNull(context);
+
+            var session = context.SessionContext;
+
             yield return "PIPELINING";
             yield return "8BITMIME";
             yield return "SMTPUTF8";
 
-            if (context.IsSecure == false && context.EndpointDefinition.CertificateFactory != null)
+            if (StartTlsCommand.Definition.CanExecute!(session))
             {
                 yield return "STARTTLS";
             }
 
-            if (context.ServerOptions.MaxMessageSizeOptions.Length > 0)
+            if (session.ServerOptions.MaxMessageSizeOptions.Length > 0)
             {
-                yield return $"SIZE {context.ServerOptions.MaxMessageSizeOptions.Length}";
+                yield return $"SIZE {session.ServerOptions.MaxMessageSizeOptions.Length}";
             }
 
-            if (IsPlainLoginAllowed(context))
+            // authentication is only offered when there is somebody to verify the credentials
+            if (session.HasUserAuthenticator && (session.IsSecure || session.EndpointDefinition.AllowUnsecureAuthentication))
             {
                 yield return "AUTH PLAIN LOGIN";
             }
 
-            static bool IsPlainLoginAllowed(ISessionContext context)
+            // the extensions that the application has added with its commands
+            foreach (var definition in session.ServerOptions.CommandRegistry.Definitions)
             {
-                if (context is SmtpSessionContext sessionContext == false || sessionContext.HasUserAuthenticator == false)
+                if (definition.EhloKeyword != null && (definition.CanExecute == null || definition.CanExecute(session)))
                 {
-                    return false;
+                    yield return definition.EhloKeyword;
                 }
-
-                return context.IsSecure || context.EndpointDefinition.AllowUnsecureAuthentication;
             }
         }
 
@@ -101,5 +117,24 @@ namespace Nager.SmtpServerCore.Protocol
         /// Gets the domain name or address literal.
         /// </summary>
         public string DomainOrAddress { get; }
+
+        /// <summary>
+        /// Reads the command from its line: "EHLO" SP ( Domain / address-literal )
+        /// </summary>
+        static bool TryMake(ReadOnlySpan<byte> line, int position, ISmtpCommandFactory commandFactory, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
+        {
+            if (HeloCommand.TryReadDomainOrAddress(line, position, true, out var domainOrAddress) == false)
+            {
+                command = null;
+                errorResponse = SmtpResponse.SyntaxError;
+
+                return false;
+            }
+
+            command = commandFactory.CreateEhlo(domainOrAddress);
+            errorResponse = null;
+
+            return true;
+        }
     }
 }

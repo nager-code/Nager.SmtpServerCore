@@ -3,6 +3,7 @@ using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
 using System;
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,6 +19,17 @@ namespace Nager.SmtpServerCore.Protocol
         /// Smtp Auth Command
         /// </summary>
         public const string Command = "AUTH";
+
+        static readonly SmtpResponse UnrecognizedAuthenticationType = new SmtpResponse(SmtpReplyCode.CommandParameterNotImplemented, "unrecognized authentication type");
+
+        /// <summary>
+        /// The name of the command, how its line is read and the states of a session that it is accepted in.
+        /// </summary>
+        internal static readonly SmtpCommandDefinition Definition = new SmtpCommandDefinition(Command, SmtpSessionStates.WaitingForMail, TryMake)
+        {
+            // the credentials are only sent over a connection that is encrypted, unless the endpoint allows it, and a client authenticates once
+            CanExecute = context => (context.IsSecure || context.EndpointDefinition.AllowUnsecureAuthentication) && context.Authentication.IsAuthenticated == false,
+        };
 
         static readonly SmtpResponse InvalidAuthenticationData = new SmtpResponse(SmtpReplyCode.SyntaxError, "the authentication data is not valid");
         static readonly SmtpResponse TooManyAuthenticationAttempts = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "too many failed authentication attempts");
@@ -41,34 +53,36 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>Returns true if the command executed successfully such that the transition to the next state should occur, false 
         /// if the current state is to be maintained.</returns>
-        internal override async Task<bool> ExecuteAsync(SmtpSessionContext context, CancellationToken cancellationToken)
+        public override async Task<bool> ExecuteAsync(SmtpCommandContext context, CancellationToken cancellationToken)
         {
-            context.Authentication = AuthenticationContext.Unauthenticated;
+            var session = context.SessionContext;
 
-            if (context.HasUserAuthenticator == false)
+            session.Authentication = AuthenticationContext.Unauthenticated;
+
+            if (session.HasUserAuthenticator == false)
             {
-                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.CommandNotImplemented, cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.CommandNotImplemented, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
             var credentials = Method == AuthenticationMethod.Login
-                ? await ReadLoginCredentialsAsync(context, cancellationToken).ConfigureAwait(false)
-                : await ReadPlainCredentialsAsync(context, cancellationToken).ConfigureAwait(false);
+                ? await ReadLoginCredentialsAsync(session, cancellationToken).ConfigureAwait(false)
+                : await ReadPlainCredentialsAsync(session, cancellationToken).ConfigureAwait(false);
 
             if (credentials == null)
             {
-                await context.Pipe.Output.WriteReplyAsync(InvalidAuthenticationData, cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(InvalidAuthenticationData, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
             var (user, password) = credentials.Value;
 
-            if (await AuthenticateAsync(context, user, password, cancellationToken).ConfigureAwait(false) == false)
+            if (await AuthenticateAsync(session, user, password, cancellationToken).ConfigureAwait(false) == false)
             {
-                var remaining = context.ServerOptions.MaxAuthenticationAttempts - ++context.AuthenticationAttempts;
+                var remaining = session.ServerOptions.MaxAuthenticationAttempts - ++session.AuthenticationAttempts;
                 var response = new SmtpResponse(SmtpReplyCode.AuthenticationFailed, $"authentication failed, {remaining} attempt(s) remaining.");
 
-                await context.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
 
                 if (remaining <= 0)
                 {
@@ -79,10 +93,10 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
-            await context.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationSuccessful, cancellationToken).ConfigureAwait(false);
+            await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationSuccessful, cancellationToken).ConfigureAwait(false);
 
-            context.Authentication = new AuthenticationContext(user);
-            context.RaiseSessionAuthenticated();
+            session.Authentication = new AuthenticationContext(user);
+            session.RaiseSessionAuthenticated();
 
             return true;
         }
@@ -265,5 +279,66 @@ namespace Nager.SmtpServerCore.Protocol
         /// The authentication parameter.
         /// </summary>
         public string? Parameter { get; }
+
+        /// <summary>
+        /// Reads the command from its line: "AUTH" SP mechanism [SP initial-response]
+        /// </summary>
+        static bool TryMake(ReadOnlySpan<byte> line, int position, ISmtpCommandFactory commandFactory, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
+        {
+            command = null;
+
+            SmtpSyntax.SkipWhiteSpace(line, ref position);
+
+            if (position == line.Length)
+            {
+                errorResponse = SmtpResponse.SyntaxError;
+
+                return false;
+            }
+
+            var name = SmtpSyntax.ReadToWhiteSpace(line, ref position);
+
+            AuthenticationMethod method;
+
+            if (SmtpSyntax.IsWord(name, "LOGIN"u8))
+            {
+                method = AuthenticationMethod.Login;
+            }
+            else if (SmtpSyntax.IsWord(name, "PLAIN"u8))
+            {
+                method = AuthenticationMethod.Plain;
+            }
+            else
+            {
+                errorResponse = UnrecognizedAuthenticationType;
+
+                return false;
+            }
+
+            SmtpSyntax.SkipWhiteSpace(line, ref position);
+
+            if (position == line.Length)
+            {
+                command = commandFactory.CreateAuth(method, null);
+                errorResponse = null;
+
+                return true;
+            }
+
+            var start = position;
+
+            // nothing follows the response
+            if (SmtpSyntax.TryReadBase64(line, ref position) == false || SmtpSyntax.IsEnd(line, position) == false)
+            {
+                errorResponse = SmtpResponse.SyntaxError;
+
+                return false;
+            }
+
+            command = commandFactory.CreateAuth(method, Encoding.ASCII.GetString(line.Slice(start, position - start)));
+            errorResponse = null;
+
+            return true;
+        }
     }
 }

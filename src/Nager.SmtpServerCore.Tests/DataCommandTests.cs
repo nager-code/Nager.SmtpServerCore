@@ -275,7 +275,7 @@ namespace Nager.SmtpServerCore.Tests
             public ISessionContext Context => _context;
 
             public Task<bool> ExecuteDataCommandAsync()
-                => new DataCommand().ExecuteAsync(_context, CancellationToken.None);
+                => new DataCommand().ExecuteAsync(_context.CommandContext, CancellationToken.None);
 
             public Task RunSessionAsync()
                 => new SmtpSession(_context).RunAsync(CancellationToken.None);

@@ -4,6 +4,7 @@ using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Storage;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -20,6 +21,18 @@ namespace Nager.SmtpServerCore.Protocol
         /// Smtp Mail Command
         /// </summary>
         public const string Command = "MAIL";
+
+        static readonly SmtpResponse MissingFrom = new SmtpResponse(SmtpReplyCode.SyntaxError, "missing the FROM:");
+        static readonly SmtpResponse InvalidSender = new SmtpResponse(SmtpReplyCode.SyntaxError, "the address of the sender is not valid");
+        static readonly SmtpResponse InvalidParameters = new SmtpResponse(SmtpReplyCode.SyntaxError, "invalid parameters");
+
+        /// <summary>
+        /// The name of the command, how its line is read and the states of a session that it is accepted in.
+        /// </summary>
+        internal static readonly SmtpCommandDefinition Definition = new SmtpCommandDefinition(Command, SmtpSessionStates.WaitingForMail, TryMake)
+        {
+            NextState = SmtpSessionStates.WithinTransaction,
+        };
 
         /// <summary>
         /// Constructor.
@@ -39,28 +52,30 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>Returns true if the command executed successfully such that the transition to the next state should occur, false 
         /// if the current state is to be maintained.</returns>
-        internal override async Task<bool> ExecuteAsync(SmtpSessionContext context, CancellationToken cancellationToken)
+        public override async Task<bool> ExecuteAsync(SmtpCommandContext context, CancellationToken cancellationToken)
         {
-            if (context.EndpointDefinition.AuthenticationRequired && context.Authentication.IsAuthenticated == false)
+            var session = context.SessionContext;
+
+            if (session.EndpointDefinition.AuthenticationRequired && session.Authentication.IsAuthenticated == false)
             {
-                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
-            context.Transaction.Reset();
-            context.Transaction.Parameters = Parameters;
+            session.Transaction.Reset();
+            session.Transaction.Parameters = Parameters;
 
             // check if a size has been defined
             if (TryGetMessageSize(out var size) == false)
             {
-                await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.SyntaxError, "invalid SIZE parameter"), cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.SyntaxError, "invalid SIZE parameter"), cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
             // check against the server supplied maximum
-            if (context.ServerOptions.MaxMessageSizeOptions.Length > 0 && size > context.ServerOptions.MaxMessageSizeOptions.Length)
+            if (session.ServerOptions.MaxMessageSizeOptions.Length > 0 && size > session.ServerOptions.MaxMessageSizeOptions.Length)
             {
-                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.SizeLimitExceeded, cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.SizeLimitExceeded, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
@@ -68,7 +83,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             try
             {
-                result = await context.Services.MailboxFilter.CanAcceptFromAsync(context, Address, size, cancellationToken).ConfigureAwait(false)
+                result = await session.Services.MailboxFilter.CanAcceptFromAsync(session, Address, size, cancellationToken).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("The mailbox filter did not return a result.");
             }
             catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false && exception is SmtpResponseException == false)
@@ -79,12 +94,12 @@ namespace Nager.SmtpServerCore.Protocol
 
             if (result.Response != null)
             {
-                await context.Pipe.Output.WriteReplyAsync(result.Response, cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(result.Response, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
-            context.Transaction.From = Address;
-            await context.Pipe.Output.WriteReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
+            session.Transaction.From = Address;
+            await session.Pipe.Output.WriteReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
 
             return true;
         }
@@ -126,5 +141,47 @@ namespace Nager.SmtpServerCore.Protocol
         /// The list of extended mail parameters.
         /// </summary>
         public IReadOnlyDictionary<string, string?> Parameters { get; }
+
+        /// <summary>
+        /// Reads the command from its line: "MAIL FROM:" Reverse-path [SP Mail-parameters]
+        /// </summary>
+        static bool TryMake(ReadOnlySpan<byte> line, int position, ISmtpCommandFactory commandFactory, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
+        {
+            command = null;
+
+            SmtpSyntax.SkipWhiteSpace(line, ref position);
+
+            if (SmtpSyntax.TryReadWord(line, ref position, "FROM"u8) == false || position >= line.Length || line[position] != ':')
+            {
+                errorResponse = MissingFrom;
+
+                return false;
+            }
+
+            position++;
+
+            // according to the spec, whitespace isnt allowed here but most servers send it
+            SmtpSyntax.SkipWhiteSpace(line, ref position);
+
+            if (SmtpAddressSyntax.TryReadReversePath(line, ref position, out var mailbox) == false)
+            {
+                errorResponse = InvalidSender;
+
+                return false;
+            }
+
+            // the optional (ESMTP) parameters
+            if (SmtpParameterSyntax.TryReadParameters(line, ref position, out var parameters) == false)
+            {
+                errorResponse = InvalidParameters;
+
+                return false;
+            }
+
+            command = commandFactory.CreateMail(mailbox, parameters);
+            errorResponse = null;
+
+            return true;
+        }
     }
 }

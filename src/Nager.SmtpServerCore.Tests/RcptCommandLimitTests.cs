@@ -45,8 +45,8 @@ namespace Nager.SmtpServerCore.Tests
             var (context, output) = CreateContext(maxRcptToCount: 2);
 
             // act
-            var first = await new RcptCommand(new Mailbox("first@example.com")).ExecuteAsync(context, CancellationToken.None);
-            var second = await new RcptCommand(new Mailbox("second@example.com")).ExecuteAsync(context, CancellationToken.None);
+            var first = await new RcptCommand(new Mailbox("first@example.com")).ExecuteAsync(context.CommandContext, CancellationToken.None);
+            var second = await new RcptCommand(new Mailbox("second@example.com")).ExecuteAsync(context.CommandContext, CancellationToken.None);
 
             // assert
             Assert.True(first);
@@ -61,11 +61,11 @@ namespace Nager.SmtpServerCore.Tests
             // arrange
             var (context, output) = CreateContext(maxRcptToCount: 2);
 
-            await new RcptCommand(new Mailbox("first@example.com")).ExecuteAsync(context, CancellationToken.None);
-            await new RcptCommand(new Mailbox("second@example.com")).ExecuteAsync(context, CancellationToken.None);
+            await new RcptCommand(new Mailbox("first@example.com")).ExecuteAsync(context.CommandContext, CancellationToken.None);
+            await new RcptCommand(new Mailbox("second@example.com")).ExecuteAsync(context.CommandContext, CancellationToken.None);
 
             // act: the third recipient is one more than the configured maximum
-            var third = await new RcptCommand(new Mailbox("third@example.com")).ExecuteAsync(context, CancellationToken.None);
+            var third = await new RcptCommand(new Mailbox("third@example.com")).ExecuteAsync(context.CommandContext, CancellationToken.None);
 
             // assert
             Assert.False(third, "the third recipient was accepted although MaxRcptToCount is 2");
@@ -80,8 +80,8 @@ namespace Nager.SmtpServerCore.Tests
             var (context, _) = CreateContext(maxRcptToCount: 1);
 
             // act
-            var first = await new RcptCommand(new Mailbox("first@example.com")).ExecuteAsync(context, CancellationToken.None);
-            var second = await new RcptCommand(new Mailbox("second@example.com")).ExecuteAsync(context, CancellationToken.None);
+            var first = await new RcptCommand(new Mailbox("first@example.com")).ExecuteAsync(context.CommandContext, CancellationToken.None);
+            var second = await new RcptCommand(new Mailbox("second@example.com")).ExecuteAsync(context.CommandContext, CancellationToken.None);
 
             // assert
             Assert.True(first);
@@ -99,10 +99,10 @@ namespace Nager.SmtpServerCore.Tests
             // act
             for (var i = 0; i < options.MaxRcptToCount; i++)
             {
-                Assert.True(await new RcptCommand(new Mailbox($"user{i}@example.com")).ExecuteAsync(context, CancellationToken.None));
+                Assert.True(await new RcptCommand(new Mailbox($"user{i}@example.com")).ExecuteAsync(context.CommandContext, CancellationToken.None));
             }
 
-            var oneTooMany = await new RcptCommand(new Mailbox("extra@example.com")).ExecuteAsync(context, CancellationToken.None);
+            var oneTooMany = await new RcptCommand(new Mailbox("extra@example.com")).ExecuteAsync(context.CommandContext, CancellationToken.None);
 
             // assert
             Assert.Equal(10, options.MaxRcptToCount);

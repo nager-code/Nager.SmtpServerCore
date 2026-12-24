@@ -47,7 +47,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             var (context, output) = CreateContext(new SmtpServerOptionsBuilder().ServerName("localhost").Build());
 
-            await new EhloCommand("client.example.com").ExecuteAsync(context, Cancellation);
+            await new EhloCommand("client.example.com").ExecuteAsync(context.CommandContext, Cancellation);
 
             Assert.Contains($"SIZE {SmtpServerOptionsBuilder.DefaultMaxMessageSize}\r\n", Encoding.ASCII.GetString(output.ToArray()));
         }
@@ -58,7 +58,7 @@ namespace Nager.SmtpServerCore.Tests
             var (context, output) = CreateContext(new SmtpServerOptionsBuilder().ServerName("localhost").Build());
             var parameters = new Dictionary<string, string?> { { "SIZE", (SmtpServerOptionsBuilder.DefaultMaxMessageSize + 1L).ToString() } };
 
-            var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context, Cancellation);
+            var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context.CommandContext, Cancellation);
 
             Assert.False(successful);
             Assert.StartsWith("552 ", Encoding.ASCII.GetString(output.ToArray()));
@@ -72,7 +72,7 @@ namespace Nager.SmtpServerCore.Tests
             var (context, output) = CreateContext(new SmtpServerOptionsBuilder().ServerName("localhost").MaxMessageSize(1000).Build());
             var parameters = new Dictionary<string, string?> { { "SIZE", size } };
 
-            var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context, Cancellation);
+            var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context.CommandContext, Cancellation);
 
             Assert.False(successful);
             Assert.StartsWith("552 ", Encoding.ASCII.GetString(output.ToArray()));
@@ -87,7 +87,7 @@ namespace Nager.SmtpServerCore.Tests
             var (context, output) = CreateContext(new SmtpServerOptionsBuilder().ServerName("localhost").MaxMessageSize(1000).Build());
             var parameters = new Dictionary<string, string?> { { "SIZE", size } };
 
-            var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context, Cancellation);
+            var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context.CommandContext, Cancellation);
 
             Assert.False(successful);
             Assert.StartsWith("501 ", Encoding.ASCII.GetString(output.ToArray()));
@@ -98,7 +98,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             var (context, output) = CreateContext(new SmtpServerOptionsBuilder().ServerName("localhost").MaxMessageSize(0).Build());
 
-            await new EhloCommand("client.example.com").ExecuteAsync(context, Cancellation);
+            await new EhloCommand("client.example.com").ExecuteAsync(context.CommandContext, Cancellation);
 
             Assert.DoesNotContain("SIZE", Encoding.ASCII.GetString(output.ToArray()));
         }

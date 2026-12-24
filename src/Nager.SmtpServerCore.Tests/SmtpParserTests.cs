@@ -362,7 +362,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeAtom()
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadAtom, "hello", out var atom);
+            var made = TryRead(SmtpAddressSyntax.TryReadAtom, "hello", out var atom);
 
             // assert
             Assert.True(made);
@@ -373,7 +373,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeDotString()
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadDotString, "abc.def.hij", out var dotString);
+            var made = TryRead(SmtpAddressSyntax.TryReadDotString, "abc.def.hij", out var dotString);
 
             // assert
             Assert.True(made);
@@ -384,7 +384,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeLocalPart()
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadLocalPart, "abc", out var localPart);
+            var made = TryRead(SmtpAddressSyntax.TryReadLocalPart, "abc", out var localPart);
 
             // assert
             Assert.True(made);
@@ -399,7 +399,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeSubdomain(string input)
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadSubdomain, input, out var subdomain);
+            var made = TryRead(SmtpAddressSyntax.TryReadSubdomain, input, out var subdomain);
 
             // assert
             Assert.True(made);
@@ -410,7 +410,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeDomain()
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadDomain, "123.abc.com", out var domain);
+            var made = TryRead(SmtpAddressSyntax.TryReadDomain, "123.abc.com", out var domain);
 
             // assert
             Assert.True(made);
@@ -426,7 +426,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanNotMakeDomain(string input)
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadDomain, input, out var domain);
+            var made = TryRead(SmtpAddressSyntax.TryReadDomain, input, out var domain);
 
             // assert: nothing has been read
             Assert.False(made);
@@ -451,7 +451,7 @@ namespace Nager.SmtpServerCore.Tests
             var position = 0;
 
             // act
-            var made = SmtpSyntax.TryReadMailbox(line, ref position, out var mailbox);
+            var made = SmtpAddressSyntax.TryReadMailbox(line, ref position, out var mailbox);
 
             // assert
             Assert.True(made);
@@ -469,7 +469,7 @@ namespace Nager.SmtpServerCore.Tests
             var position = 0;
 
             // act
-            var made = SmtpSyntax.TryReadMailbox(line, ref position, out var mailbox);
+            var made = SmtpAddressSyntax.TryReadMailbox(line, ref position, out var mailbox);
 
             // assert
             Assert.True(made);
@@ -482,7 +482,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeAtDomain()
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadAtDomain, "@gmail.com", out var atDomain);
+            var made = TryRead(SmtpAddressSyntax.TryReadAtDomain, "@gmail.com", out var atDomain);
 
             // assert
             Assert.True(made);
@@ -493,7 +493,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeAtDomainList()
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadAtDomainList, "@gmail.com,@hotmail.com", out var atDomainList);
+            var made = TryRead(SmtpAddressSyntax.TryReadAtDomainList, "@gmail.com,@hotmail.com", out var atDomainList);
 
             // assert
             Assert.True(made);
@@ -508,7 +508,7 @@ namespace Nager.SmtpServerCore.Tests
             var position = 0;
 
             // act
-            var made = SmtpSyntax.TryReadPath(line, ref position, out var mailbox);
+            var made = SmtpAddressSyntax.TryReadPath(line, ref position, out var mailbox);
 
             // assert
             Assert.True(made);
@@ -526,7 +526,7 @@ namespace Nager.SmtpServerCore.Tests
             var position = 0;
 
             // act
-            var made = SmtpSyntax.TryReadReversePath(line, ref position, out var mailbox);
+            var made = SmtpAddressSyntax.TryReadReversePath(line, ref position, out var mailbox);
 
             // assert
             Assert.True(made);
@@ -544,7 +544,7 @@ namespace Nager.SmtpServerCore.Tests
             var position = 0;
 
             // act
-            var made = SmtpSyntax.TryReadReversePath(line, ref position, out var mailbox);
+            var made = SmtpAddressSyntax.TryReadReversePath(line, ref position, out var mailbox);
 
             // assert
             Assert.True(made);
@@ -556,7 +556,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeAddressLiteral()
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadAddressLiteral, "[ 127.0.0.1 ]", out var address);
+            var made = TryRead(SmtpAddressSyntax.TryReadAddressLiteral, "[ 127.0.0.1 ]", out var address);
 
             // assert
             Assert.True(made);
@@ -571,7 +571,7 @@ namespace Nager.SmtpServerCore.Tests
             var position = 0;
 
             // act
-            var made = SmtpSyntax.TryReadParameters(line, ref position, out var parameters);
+            var made = SmtpParameterSyntax.TryReadParameters(line, ref position, out var parameters);
 
             // assert
             Assert.True(made);
@@ -602,7 +602,7 @@ namespace Nager.SmtpServerCore.Tests
             var position = 0;
 
             // act
-            var made = SmtpSyntax.TryReadParameters(line, ref position, out var parameters);
+            var made = SmtpParameterSyntax.TryReadParameters(line, ref position, out var parameters);
 
             // assert
             Assert.False(made);
@@ -637,7 +637,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMake16BitHexNumber(string input)
         {
             // act
-            var result = TryRead(SmtpSyntax.TryReadHex16, input, out var hexNumber);
+            var result = TryRead(SmtpAddressSyntax.TryReadHex16, input, out var hexNumber);
 
             // assert
             Assert.True(result);
@@ -655,7 +655,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanNotMake16BitHex(string input)
         {
             // act
-            var result = TryRead(SmtpSyntax.TryReadHex16, input, out _);
+            var result = TryRead(SmtpAddressSyntax.TryReadHex16, input, out _);
 
             // assert
             Assert.False(result);
@@ -666,7 +666,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeIPv4AddressLiteral(string input)
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadIPv4Address, input, out var address);
+            var made = TryRead(SmtpAddressSyntax.TryReadIPv4Address, input, out var address);
 
             // assert
             Assert.True(made);
@@ -681,7 +681,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanNotMakeIPv4AddressLiteral(string input)
         {
             // act
-            var made = TryRead(SmtpSyntax.TryReadIPv4Address, input, out _);
+            var made = TryRead(SmtpAddressSyntax.TryReadIPv4Address, input, out _);
 
             // assert
             Assert.False(made);
@@ -693,7 +693,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeIPv6AddressLiteral(string input)
         {
             // act
-            var result = TryRead(SmtpSyntax.TryReadIPv6AddressLiteral, input, out var address);
+            var result = TryRead(SmtpAddressSyntax.TryReadIPv6AddressLiteral, input, out var address);
 
             // assert
             Assert.True(result);
@@ -713,7 +713,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeIPv6Address(string input)
         {
             // act
-            var result = TryRead(SmtpSyntax.TryReadIPv6Address, input, out var address);
+            var result = TryRead(SmtpAddressSyntax.TryReadIPv6Address, input, out var address);
 
             // assert
             Assert.True(result);
@@ -726,7 +726,7 @@ namespace Nager.SmtpServerCore.Tests
         public void CanNotMakeIPv6AddressLiteral(string input)
         {
             // act
-            var result = TryRead(SmtpSyntax.TryReadIPv6AddressLiteral, "IPv6:" + input, out _);
+            var result = TryRead(SmtpAddressSyntax.TryReadIPv6AddressLiteral, "IPv6:" + input, out _);
 
             // assert
             Assert.False(result);

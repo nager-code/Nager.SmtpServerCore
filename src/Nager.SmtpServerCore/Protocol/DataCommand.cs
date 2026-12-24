@@ -4,6 +4,7 @@ using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Storage;
 using System;
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -19,6 +20,18 @@ namespace Nager.SmtpServerCore.Protocol
         /// </summary>
         public const string Command = "DATA";
 
+        /// <summary>
+        /// The name of the command, how its line is read and the states of a session that it is accepted in.
+        /// </summary>
+        internal static readonly SmtpCommandDefinition Definition = new SmtpCommandDefinition(Command, SmtpSessionStates.CanAcceptData, TryMake)
+        {
+            NextState = SmtpSessionStates.WaitingForMail,
+
+            // the content of a message has been transferred even when the message is not accepted,
+            // the transaction is over and the client starts the next one with MAIL
+            TransitionsAlways = true,
+        };
+
         static readonly SmtpResponse BareNewlineNotAllowed = new SmtpResponse(SmtpReplyCode.TransactionFailed, "a line of the message must end with CRLF, a bare CR or LF is not allowed");
 
         /// <summary>
@@ -33,36 +46,38 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>Returns true if the command executed successfully such that the transition to the next state should occur, false 
         /// if the current state is to be maintained.</returns>
-        internal override async Task<bool> ExecuteAsync(SmtpSessionContext context, CancellationToken cancellationToken)
+        public override async Task<bool> ExecuteAsync(SmtpCommandContext context, CancellationToken cancellationToken)
         {
-            if (context.Transaction.To.Count == 0)
+            var session = context.SessionContext;
+
+            if (session.Transaction.To.Count == 0)
             {
-                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.NoValidRecipientsGiven, cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.NoValidRecipientsGiven, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
-            await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.StartMailInput, "end with <CRLF>.<CRLF>"), cancellationToken).ConfigureAwait(false);
+            await session.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.StartMailInput, "end with <CRLF>.<CRLF>"), cancellationToken).ConfigureAwait(false);
 
             try
             {
-                var messageStore = context.Services.MessageStore;
+                var messageStore = session.Services.MessageStore;
 
                 SmtpResponse? response = null;
                 var received = false;
 
-                await context.Pipe.Input.ReadDotBlockAsync(
+                await session.Pipe.Input.ReadDotBlockAsync(
                     async buffer =>
                     {
-                        if (context.ServerOptions.AllowBareNewlines == false && buffer.ContainsBareNewline())
+                        if (session.ServerOptions.AllowBareNewlines == false && buffer.ContainsBareNewline())
                         {
                             throw new SmtpResponseException(BareNewlineNotAllowed);
                         }
 
                         received = true;
 
-                        response = await SaveAsync(context, messageStore, buffer, cancellationToken).ConfigureAwait(false);
+                        response = await SaveAsync(session, messageStore, buffer, cancellationToken).ConfigureAwait(false);
                     },
-                    context.ServerOptions.MaxMessageSizeOptions,
+                    session.ServerOptions.MaxMessageSizeOptions,
                     cancellationToken).ConfigureAwait(false);
 
                 if (received == false)
@@ -72,7 +87,7 @@ namespace Nager.SmtpServerCore.Protocol
                 }
 
                 // a message that has been received has been answered by the store
-                await context.Pipe.Output.WriteReplyAsync(response!, cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(response!, cancellationToken).ConfigureAwait(false);
             }
             catch (SmtpResponseException)
             {
@@ -81,9 +96,9 @@ namespace Nager.SmtpServerCore.Protocol
             catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false)
             {
                 // the client is only told that the transaction failed, the application has to be able to find out why
-                context.RaiseResponseException(new SmtpResponseException(SmtpResponse.TransactionFailed, exception));
+                session.RaiseResponseException(new SmtpResponseException(SmtpResponse.TransactionFailed, exception));
 
-                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.TransactionFailed, cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.TransactionFailed, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
@@ -128,6 +143,25 @@ namespace Nager.SmtpServerCore.Protocol
 
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Reads the command from its line, the command has no parameters.
+        /// </summary>
+        static bool TryMake(ReadOnlySpan<byte> line, int position, ISmtpCommandFactory commandFactory, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
+        {
+            if (SmtpSyntax.IsEnd(line, position) == false)
+            {
+                command = null;
+                errorResponse = SmtpResponse.SyntaxError;
+
+                return false;
+            }
+
+            command = commandFactory.CreateData();
+            errorResponse = null;
+
+            return true;
         }
     }
 }

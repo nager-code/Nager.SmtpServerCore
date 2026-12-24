@@ -1,15 +1,20 @@
 ﻿using Nager.SmtpServerCore.Protocol;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 
 namespace Nager.SmtpServerCore.StateMachine
 {
+    /// <summary>
+    /// Follows the state of a session: which commands the client may send next. The machine knows no command itself,
+    /// each command says in its <see cref="SmtpCommandDefinition"/> in which states it is accepted and which state follows.
+    /// </summary>
     internal sealed class SmtpStateMachine
     {
         readonly SmtpSessionContext _context;
-        SmtpState _state;
-        SmtpStateTransition? _transition;
+        readonly SmtpCommandRegistry _commands;
+        SmtpSessionStates _state = SmtpSessionStates.Initialized;
+        SmtpCommandDefinition? _accepted;
 
         /// <summary>
         /// Constructor.
@@ -17,9 +22,14 @@ namespace Nager.SmtpServerCore.StateMachine
         /// <param name="context">The SMTP server session context.</param>
         internal SmtpStateMachine(SmtpSessionContext context)
         {
-            _state = SmtpStateTable.Shared[SmtpStateId.Initialized];
             _context = context;
+            _commands = context.ServerOptions.CommandRegistry;
         }
+
+        /// <summary>
+        /// Gets the state of the session.
+        /// </summary>
+        internal SmtpSessionStates State => _state;
 
         /// <summary>
         /// Try to accept the command given the current state.
@@ -29,29 +39,48 @@ namespace Nager.SmtpServerCore.StateMachine
         /// <returns>true if the command could be accepted, false if not.</returns>
         public bool TryAccept(SmtpCommand command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
         {
-            errorResponse = null;
+            var definition = _commands.Find(command.Name);
 
-            if (_state.Transitions.TryGetValue(command.Name, out var transition) == false || transition.CanAccept(_context) == false)
+            if (definition == null || definition.IsAccepted(_state, _context) == false)
             {
-                var commands = _state.Transitions.Where(t => t.Value.CanAccept(_context)).Select(t => t.Key);
+                errorResponse = new SmtpResponse(SmtpReplyCode.SyntaxError, $"expected {string.Join("/", GetAcceptedCommands())}");
 
-                errorResponse = new SmtpResponse(SmtpReplyCode.SyntaxError, $"expected {string.Join("/", commands)}");
                 return false;
             }
 
-            _transition = transition;
+            _accepted = definition;
+            errorResponse = null;
+
             return true;
         }
 
         /// <summary>
-        /// Accept the state and transition to the new state.
+        /// Moves the session to the state that follows the command that has been accepted.
         /// </summary>
-        /// <param name="context">The session context to use for accepting session based transitions.</param>
-        public void Transition(SmtpSessionContext context)
+        /// <param name="succeeded">true if the command has been executed successfully, false if not.</param>
+        public void Complete(bool succeeded)
         {
-            var transition = _transition ?? throw new InvalidOperationException("No command has been accepted.");
+            var accepted = _accepted ?? throw new InvalidOperationException("No command has been accepted.");
 
-            _state = SmtpStateTable.Shared[transition.Transition(context)];
+            if (succeeded || accepted.TransitionsAlways)
+            {
+                _state = accepted.GetNextState(_state);
+            }
+        }
+
+        List<string> GetAcceptedCommands()
+        {
+            var names = new List<string>();
+
+            foreach (var definition in _commands.Definitions)
+            {
+                if (definition.IsAccepted(_state, _context))
+                {
+                    names.Add(definition.Name);
+                }
+            }
+
+            return names;
         }
     }
 }

@@ -1,4 +1,6 @@
 ﻿using Nager.SmtpServerCore.IO;
+using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Net.Sockets;
 using System.Threading;
@@ -17,6 +19,11 @@ namespace Nager.SmtpServerCore.Protocol
         public const string Command = "QUIT";
 
         /// <summary>
+        /// The name of the command, how its line is read and the states of a session that it is accepted in.
+        /// </summary>
+        internal static readonly SmtpCommandDefinition Definition = new SmtpCommandDefinition(Command, SmtpSessionStates.Any, TryMake);
+
+        /// <summary>
         /// Constructor.
         /// </summary>
         public QuitCommand() : base(Command) { }
@@ -28,13 +35,15 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>Returns true if the command executed successfully such that the transition to the next state should occur, false 
         /// if the current state is to be maintained.</returns>
-        internal override async Task<bool> ExecuteAsync(SmtpSessionContext context, CancellationToken cancellationToken)
+        public override async Task<bool> ExecuteAsync(SmtpCommandContext context, CancellationToken cancellationToken)
         {
-            context.IsQuitRequested = true;
+            var session = context.SessionContext;
+
+            session.IsQuitRequested = true;
 
             try
             {
-                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.ServiceClosingTransmissionChannel, cancellationToken).ConfigureAwait(false);
+                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.ServiceClosingTransmissionChannel, cancellationToken).ConfigureAwait(false);
             }
             catch (IOException ioException)
             {
@@ -51,6 +60,25 @@ namespace Nager.SmtpServerCore.Protocol
 
                 throw;
             }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Reads the command from its line, the command has no parameters.
+        /// </summary>
+        static bool TryMake(ReadOnlySpan<byte> line, int position, ISmtpCommandFactory commandFactory, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
+        {
+            if (SmtpSyntax.IsEnd(line, position) == false)
+            {
+                command = null;
+                errorResponse = SmtpResponse.SyntaxError;
+
+                return false;
+            }
+
+            command = commandFactory.CreateQuit();
+            errorResponse = null;
 
             return true;
         }

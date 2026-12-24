@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Nager.SmtpServerCore.Protocol;
+using System;
 using System.Collections.Generic;
 
 namespace Nager.SmtpServerCore
@@ -40,6 +41,11 @@ namespace Nager.SmtpServerCore
 
             _setters.ForEach(setter => setter(serverOptions));
 
+            if (serverOptions.CommandList.Count > 0)
+            {
+                serverOptions.CommandRegistry = new SmtpCommandRegistry(serverOptions.CommandList);
+            }
+
             return serverOptions;
         }
 
@@ -63,6 +69,23 @@ namespace Nager.SmtpServerCore
         public SmtpServerOptionsBuilder Endpoint(EndpointDefinition value)
         {
             _setters.Add(options => options.EndpointList.Add(value));
+
+            return this;
+        }
+
+        /// <summary>
+        /// Adds a command to the commands of SMTP, e.g. VRFY or a command of an extension. The definition says how the command is read
+        /// and in which states of a session it is accepted, the command itself is a class that derives from <see cref="SmtpCommand"/>.
+        /// </summary>
+        /// <param name="definition">The definition of the command.</param>
+        /// <returns>A OptionsBuilder to continue building on.</returns>
+        /// <remarks>A command of SMTP cannot be defined again, it is replaced with an <see cref="ISmtpCommandFactory"/>.
+        /// <see cref="Build"/> throws an <see cref="ArgumentException"/> if two commands have the same name.</remarks>
+        public SmtpServerOptionsBuilder Command(SmtpCommandDefinition definition)
+        {
+            ArgumentNullException.ThrowIfNull(definition);
+
+            _setters.Add(options => options.CommandList.Add(definition));
 
             return this;
         }

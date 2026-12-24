@@ -65,7 +65,7 @@ namespace Nager.SmtpServerCore.Tests
             {
                 Assert.True(stateMachine.TryAccept(command, out var errorResponse), $"{command.Name} was not accepted: {errorResponse?.Message}");
 
-                stateMachine.Transition(context);
+                stateMachine.Complete(true);
             }
         }
 
