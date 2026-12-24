@@ -4,7 +4,10 @@ using Microsoft.Extensions.Hosting;
 
 namespace WorkerService
 {
-    public sealed class Worker : BackgroundService
+    /// <summary>
+    /// Starts the SMTP server with the host and stops it with the host.
+    /// </summary>
+    public sealed class Worker : IHostedService
     {
         readonly Nager.SmtpServerCore.SmtpServer _smtpServer;
 
@@ -13,9 +16,20 @@ namespace WorkerService
             _smtpServer = smtpServer;
         }
 
-        protected override Task ExecuteAsync(CancellationToken stoppingToken)
+        /// <summary>
+        /// Returns when the server listens. The host does not start when a port is not available.
+        /// </summary>
+        public Task StartAsync(CancellationToken cancellationToken)
         {
-            return _smtpServer.StartAsync(stoppingToken);
+            return _smtpServer.StartAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// Stops listening and lets the active sessions finish, until the shutdown timeout of the host cancels the token.
+        /// </summary>
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            return _smtpServer.StopAsync(cancellationToken);
         }
     }
 }

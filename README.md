@@ -44,7 +44,18 @@ var services = new SmtpServerServices
 };
 
 var smtpServer = new SmtpServer(options, services);
-await smtpServer.StartAsync(CancellationToken.None);
+await smtpServer.RunAsync(CancellationToken.None);
+```
+
+`RunAsync` runs the server until the token is cancelled. An application that has to do something else in between
+starts and stops the server itself:
+
+```cs
+await smtpServer.StartAsync(); // returns when the server listens on all of its endpoints
+
+// stops listening at once, the active sessions get 30 seconds to finish
+using var gracePeriod = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+await smtpServer.StopAsync(gracePeriod.Token);
 ```
 
 The message store is required, a server does not accept messages that nobody stores.
@@ -72,7 +83,7 @@ var services = new SmtpServerServices
 };
 
 var smtpServer = new SmtpServer(options, services);
-await smtpServer.StartAsync(CancellationToken.None);
+await smtpServer.RunAsync(CancellationToken.None);
 
 static X509Certificate2 CreateCertificate()
 {

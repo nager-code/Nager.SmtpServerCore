@@ -29,7 +29,7 @@ namespace SampleApp.Examples
             server.SessionFaulted += OnSessionFaulted;
             server.SessionCancelled += OnSessionCancelled;
 
-            var serverTask = server.StartAsync(_cancellationTokenSource.Token);
+            var serverTask = server.RunAsync(_cancellationTokenSource.Token);
 
             SampleMailClient.Send(recipients: 1000);
 

@@ -4,14 +4,15 @@
 
 ### Changes in behaviour
 
+- **`SmtpServer.StartAsync` returns when the server listens**, it no longer runs until the server stops. Code that awaits it to keep the server running has to call the new `RunAsync`, which behaves as `StartAsync` did. The token of `StartAsync` only cancels the start, it does not stop the server afterwards. A server is stopped with the new `StopAsync`, with `Shutdown`, with `Dispose` or with the token of `RunAsync`. A server that is running cannot be started a second time (`InvalidOperationException`).
 - A message that contains a CR or LF outside of a CRLF is rejected with `554`, such a message can hide a second message (SMTP smuggling). `SmtpServerOptionsBuilder.AllowBareNewlines()` restores the previous behaviour. `ISmtpServerOptions` has the new member `AllowBareNewlines`.
 - A secure endpoint without a certificate is rejected when it is built (`InvalidOperationException`), it used to talk to its clients without TLS. This includes `SmtpServerOptionsBuilder.Port(port, isSecure: true)`, use `Endpoint(builder => builder.Port(port, true).Certificate(certificate))`.
 - TLS 1.3 is enabled by default in addition to TLS 1.2.
 - The server does not start without a message store (`InvalidOperationException`). Without one it answered `250 Ok` and discarded every message. `MessageStore.Null` (it was `MessageStore.Default`) is the store for a server that is meant to discard.
 - Nobody can authenticate without an `IUserAuthenticator`. `UserAuthenticator.Default`, which accepted every password, has been removed, as has `ServiceProvider.AddDefaults()`, which registered it.
 - With a service provider that supports scopes (`IServiceScopeFactory`), every session gets a scope of its own. A service is resolved once for a session, when the session needs it for the first time, not once for every command. A service that is registered as scoped lives as long as the session, a transient one as well.
-- `SmtpServer.Shutdown()` no longer cancels the active sessions, it only stops the listeners as documented. Cancel the token passed to `StartAsync` to end the sessions.
-- `SmtpServer.StartAsync` fails at once when an endpoint cannot be opened or when no endpoint is configured.
+- `SmtpServer.Shutdown()` no longer cancels the active sessions, it only stops the listeners as documented. Cancel the token passed to `RunAsync`, or the token of `StopAsync`, to end the sessions.
+- The server fails to start at once when an endpoint cannot be opened or when no endpoint is configured.
 - A connection is only accepted when a session slot is free, until then it waits in the queue of the operating system. With several endpoints, each endpoint can have accepted one connection that waits for its slot.
 - Options the server cannot work with throw an `ArgumentOutOfRangeException`: `MaxConcurrentSessions`, `MaxRetryCount`, `MaxRcptToCount` and `MaxAuthenticationAttempts` below 1, `CommandWaitTimeout` and `SessionTimeout` that are not greater than zero.
 - An instance that the application passes to the server, or a singleton of its service provider, is no longer disposed by the server. A service that has been created for a session is disposed with the scope of the session.
@@ -25,6 +26,7 @@
 
 ### Added
 
+- `SmtpServer.RunAsync(cancellationToken)` runs the server until the token is cancelled, `SmtpServer.StartAsync` returns when the server listens on all of its endpoints and `SmtpServer.StopAsync(cancellationToken)` stops listening and waits for the active sessions, which are cancelled when its token is. They fit `IHostedService` and the tests of an application, which no longer have to wait for the server to listen.
 - `SmtpServerServices` holds the services of the application with their types: `new SmtpServer(options, new SmtpServerServices { MessageStore = store })`. The message store is required, the mailbox filter, the user authenticator, the command factory and the endpoint listener factory are optional.
 - `services.AddSmtpServer(options => ...)` registers the server and its options with `Microsoft.Extensions.DependencyInjection`. The library references `Microsoft.Extensions.DependencyInjection.Abstractions`.
 

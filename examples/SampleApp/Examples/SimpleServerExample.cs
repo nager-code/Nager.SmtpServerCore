@@ -22,7 +22,7 @@ namespace SampleApp.Examples
             var server = new Nager.SmtpServerCore.SmtpServer(options, new SmtpServerServices { MessageStore = MessageStore.Null });
             server.SessionCreated += OnSessionCreated;
 
-            var serverTask = server.StartAsync(cancellationTokenSource.Token);
+            var serverTask = server.RunAsync(cancellationTokenSource.Token);
 
             Console.WriteLine("Press any key to shutdown the server.");
             Console.ReadKey();

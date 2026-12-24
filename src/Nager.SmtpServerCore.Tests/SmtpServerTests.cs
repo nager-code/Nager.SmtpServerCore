@@ -640,7 +640,7 @@ namespace Nager.SmtpServerCore.Tests
             serviceConfiguration?.Invoke(serviceProvider);
 
             var server = new SmtpServer(options.Build(), serviceProvider);
-            var smtpServerTask = server.StartAsync(CancellationTokenSource.Token);
+            var smtpServerTask = server.RunAsync(CancellationTokenSource.Token);
 
             return new SmtpServerDisposable(server, () =>
             {

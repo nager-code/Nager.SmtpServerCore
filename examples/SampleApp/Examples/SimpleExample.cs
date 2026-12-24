@@ -22,7 +22,7 @@ namespace SampleApp.Examples
             };
 
             var server = new SmtpServer(options, services);
-            var serverTask = server.StartAsync(cancellationTokenSource.Token);
+            var serverTask = server.RunAsync(cancellationTokenSource.Token);
 
             SampleMailClient.Send(); 
 

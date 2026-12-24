@@ -27,7 +27,7 @@ namespace Nager.SmtpServerCore.Tests
         static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
         [Fact]
-        public async Task StartAsync_Fails_WhenAnEndpointCannotBeOpened()
+        public async Task RunAsync_Fails_WhenAnEndpointCannotBeOpened()
         {
             using var otherApplication = new TcpListener(IPAddress.Loopback, 0);
             otherApplication.Start();
@@ -40,10 +40,10 @@ namespace Nager.SmtpServerCore.Tests
                 .Build();
             using var server = new SmtpServer(options, new TestServices());
 
-            var start = server.StartAsync(Cancellation);
+            var start = server.RunAsync(Cancellation);
 
             // the server kept running with the endpoints that could be opened and reported the error when it was stopped
-            Assert.True(await Task.WhenAny(start, Task.Delay(WaitTimeout, Cancellation)) == start, "StartAsync does not report that an endpoint is not available");
+            Assert.True(await Task.WhenAny(start, Task.Delay(WaitTimeout, Cancellation)) == start, "RunAsync does not report that an endpoint is not available");
             await Assert.ThrowsAnyAsync<SocketException>(() => start);
             Assert.True(server.ShutdownTask.IsCompleted);
         }
@@ -97,7 +97,7 @@ namespace Nager.SmtpServerCore.Tests
             serviceProvider.Add(listenerFactory);
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint)).Build();
             using var server = new SmtpServer(options, serviceProvider);
-            var start = server.StartAsync(cancellationTokenSource.Token);
+            var start = server.RunAsync(cancellationTokenSource.Token);
 
             using var tcpClient = new TcpClient();
             await tcpClient.ConnectAsync(IPAddress.Loopback, listenerFactory.Port, Cancellation);
@@ -128,7 +128,7 @@ namespace Nager.SmtpServerCore.Tests
                 .Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint))
                 .Build();
             var server = new SmtpServer(options, serviceProvider);
-            var start = server.StartAsync(cancellationTokenSource.Token);
+            var start = server.RunAsync(cancellationTokenSource.Token);
 
             using var tcpClient = new TcpClient();
             await tcpClient.ConnectAsync(IPAddress.Loopback, listenerFactory.Port, Cancellation);
@@ -143,7 +143,7 @@ namespace Nager.SmtpServerCore.Tests
             server.Dispose();
 
             // the loop that accepts the connections is waiting for a session slot, it must not wait forever
-            Assert.True(await Task.WhenAny(start, Task.Delay(WaitTimeout, Cancellation)) == start, "StartAsync does not complete after the server has been disposed");
+            Assert.True(await Task.WhenAny(start, Task.Delay(WaitTimeout, Cancellation)) == start, "RunAsync does not complete after the server has been disposed");
             Assert.True(server.ShutdownTask.IsCompleted);
             await Assert.ThrowsAnyAsync<SocketException>(async () =>
             {
@@ -165,7 +165,7 @@ namespace Nager.SmtpServerCore.Tests
                 .Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint))
                 .Build();
             using var server = new SmtpServer(options, serviceProvider);
-            var start = server.StartAsync(Cancellation);
+            var start = server.RunAsync(Cancellation);
             Assert.Equal(2, listenerFactory.Ports.Count);
 
             using var firstTcpClient = new TcpClient();
@@ -273,7 +273,7 @@ namespace Nager.SmtpServerCore.Tests
             server.SessionFaulted += (_, _) => Interlocked.Increment(ref faults);
             using var cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
 
-            await server.StartAsync(cancellationTokenSource.Token);
+            await server.RunAsync(cancellationTokenSource.Token);
 
             // the loop called the listener again right away, tens of thousands of times a second
             Assert.InRange(listenerFactory.AcceptCalls, 2, 50);

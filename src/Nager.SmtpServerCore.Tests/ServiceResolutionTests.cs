@@ -133,7 +133,7 @@ namespace Nager.SmtpServerCore.Tests
             await using var serviceProvider = new ServiceCollection().BuildServiceProvider();
             using var server = new SmtpServer(Options(), serviceProvider);
 
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => server.RunAsync(TestContext.Current.CancellationToken));
 
             Assert.Contains("message store", exception.Message);
         }
@@ -144,7 +144,7 @@ namespace Nager.SmtpServerCore.Tests
             // a service provider that cannot be asked what it contains
             using var server = new SmtpServer(Options(), new EmptyServiceProvider());
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => server.RunAsync(TestContext.Current.CancellationToken));
         }
 
         [Fact]

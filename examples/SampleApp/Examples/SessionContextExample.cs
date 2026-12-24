@@ -39,7 +39,7 @@ namespace SampleApp.Examples
             server.SessionCreated += OnSessionCreated;
             server.SessionCompleted += OnSessionCompleted;
 
-            var serverTask = server.StartAsync(_cancellationTokenSource.Token);
+            var serverTask = server.RunAsync(_cancellationTokenSource.Token);
 
             SampleMailClient.Send(user: "cain", password: "o'sullivan", count: 5);
 

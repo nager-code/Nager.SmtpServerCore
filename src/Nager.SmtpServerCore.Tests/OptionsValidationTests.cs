@@ -75,8 +75,8 @@ namespace Nager.SmtpServerCore.Tests
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Build();
             using var server = new SmtpServer(options, new TestServices());
 
-            // StartAsync completed at once and without an error, the server did not listen on any port
-            await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
+            // the server completed at once and without an error, it did not listen on any port
+            await Assert.ThrowsAsync<InvalidOperationException>(() => server.RunAsync(TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -86,7 +86,7 @@ namespace Nager.SmtpServerCore.Tests
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(endpoint => endpoint.AuthenticationRequired(false)).Build();
             using var server = new SmtpServer(options, new TestServices());
 
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => server.RunAsync(TestContext.Current.CancellationToken));
 
             Assert.Contains("no address", exception.Message);
         }

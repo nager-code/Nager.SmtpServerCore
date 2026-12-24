@@ -30,7 +30,7 @@ namespace SampleApp.Examples
             server.SessionFaulted += OnSessionFaulted;
             server.SessionCancelled += OnSessionCancelled;
 
-            var serverTask = server.StartAsync(cancellationTokenSource.Token);
+            var serverTask = server.RunAsync(cancellationTokenSource.Token);
 
             // ReSharper disable once MethodSupportsCancellation
             Task.Run(() => SampleMailClient.Send());

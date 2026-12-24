@@ -40,7 +40,7 @@ namespace Nager.SmtpServerCore.Tests.Helpers
                 Interlocked.Increment(ref _endedSessions);
             };
 
-            Completion = Server.StartAsync(_cancellationTokenSource.Token);
+            Completion = Server.RunAsync(_cancellationTokenSource.Token);
         }
 
         /// <summary>
@@ -103,7 +103,7 @@ namespace Nager.SmtpServerCore.Tests.Helpers
 
         public SmtpServer Server { get; }
 
-        /// <summary>The task returned by <see cref="SmtpServer.StartAsync"/>.</summary>
+        /// <summary>The task returned by <see cref="SmtpServer.RunAsync"/>.</summary>
         public Task Completion { get; }
 
         /// <summary>The exceptions of the sessions that faulted.</summary>
@@ -140,9 +140,6 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         }
 
         /// <summary>
-        /// Stops the server.
-        /// </summary>
-        /// <summary>
         /// Waits until the condition is met, the server works on other threads than the test.
         /// </summary>
         public static async Task<bool> WaitUntilAsync(Func<bool> condition)
@@ -170,6 +167,9 @@ namespace Nager.SmtpServerCore.Tests.Helpers
             Assert.True(await WaitUntilAsync(() => EndedSessions >= count), $"{EndedSessions} of {count} sessions have ended");
         }
 
+        /// <summary>
+        /// Stops the server.
+        /// </summary>
         public async ValueTask DisposeAsync()
         {
             _cancellationTokenSource.Cancel();

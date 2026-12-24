@@ -50,7 +50,7 @@ namespace Nager.SmtpServerCore.Tests
             var options = new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(SecureEndpointWithoutCertificate()).Build();
             using var server = new SmtpServer(options, new TestServices());
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => server.RunAsync(TestContext.Current.CancellationToken));
         }
 
         [Fact]

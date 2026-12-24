@@ -28,7 +28,7 @@ namespace Nager.SmtpServerCore.Benchmarks
         [GlobalSetup]
         public void SmtpServerSetup()
         {
-            _smtpServer.StartAsync(_smtpServerCancellationTokenSource.Token);
+            _smtpServer.RunAsync(_smtpServerCancellationTokenSource.Token);
 
             _smtpClient.Connect("localhost", 9025);
         }
