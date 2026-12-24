@@ -245,6 +245,8 @@ namespace Nager.SmtpServerCore
                 {
                     // A connection is only accepted when a session can be started for it. Until then it waits in the queue of the operating
                     // system, which has a limited length. Otherwise the server would hold a connection for every client that is waiting.
+                    // With several endpoints, each of them can have accepted one connection when another endpoint takes the last slot.
+                    // Such a connection waits for its slot in the session manager.
                     await _sessionManager.WaitForFreeSlotAsync(listenerToken).ConfigureAwait(false);
 
                     // wait for a client connection

@@ -25,7 +25,10 @@ namespace Nager.SmtpServerCore
             if (_disposed) return;
 
             _disposed = true;
-            _sessionLimitSemaphore.Dispose();
+
+            // The semaphore is deliberately not disposed. A wait that is cancelled at the same time as the semaphore is disposed never
+            // completes, and the loops that accept the connections wait here when all session slots are in use: the server would never stop.
+            // The semaphore does not hold a resource of the operating system as long as its AvailableWaitHandle is not used.
         }
 
         internal void Run(SmtpSessionContext sessionContext, CancellationToken cancellationToken)
@@ -88,14 +91,7 @@ namespace Nager.SmtpServerCore
 
                 if (sessionSlotAcquired)
                 {
-                    try
-                    {
-                        _sessionLimitSemaphore.Release();
-                    }
-                    catch (ObjectDisposedException)
-                    {
-                        // the server has been disposed while the session was running
-                    }
+                    _sessionLimitSemaphore.Release();
                 }
             }
         }

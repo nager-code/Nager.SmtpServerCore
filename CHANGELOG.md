@@ -10,7 +10,7 @@
 - `ServiceProvider.AddDefaults()` no longer adds `UserAuthenticator.Default`, which accepts every password.
 - `SmtpServer.Shutdown()` no longer cancels the active sessions, it only stops the listeners as documented. Cancel the token passed to `StartAsync` to end the sessions.
 - `SmtpServer.StartAsync` fails at once when an endpoint cannot be opened or when no endpoint is configured.
-- A connection is only accepted when a session slot is free, until then it waits in the queue of the operating system.
+- A connection is only accepted when a session slot is free, until then it waits in the queue of the operating system. With several endpoints, each endpoint can have accepted one connection that waits for its slot.
 - Options the server cannot work with throw an `ArgumentOutOfRangeException`: `MaxConcurrentSessions`, `MaxRetryCount`, `MaxRcptToCount` and `MaxAuthenticationAttempts` below 1, `CommandWaitTimeout` and `SessionTimeout` that are not greater than zero.
 - An instance that is added to the service provider, or resolved from the service provider of the application, is no longer disposed by the server. Only instances created by a factory are.
 - The default greeting no longer contains the version of the library.

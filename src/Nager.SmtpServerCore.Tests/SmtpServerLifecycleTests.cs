@@ -113,6 +113,81 @@ namespace Nager.SmtpServerCore.Tests
             Assert.True(reply == null || reply.StartsWith("221 "), reply);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Dispose_WhileEverySessionSlotIsInUse_StopsTheServer(bool cancelFirst)
+        {
+            using var cancellationTokenSource = new CancellationTokenSource();
+            var listenerFactory = new CountingEndpointListenerFactory();
+            var serviceProvider = new ServiceProvider();
+            serviceProvider.Add(listenerFactory);
+            var options = new SmtpServerOptionsBuilder()
+                .ServerName("localhost")
+                .MaxConcurrentSessions(1)
+                .Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint))
+                .Build();
+            var server = new SmtpServer(options, serviceProvider);
+            var start = server.StartAsync(cancellationTokenSource.Token);
+
+            using var tcpClient = new TcpClient();
+            await tcpClient.ConnectAsync(IPAddress.Loopback, listenerFactory.Port, Cancellation);
+            using var client = new TestClient(tcpClient);
+            Assert.StartsWith("220 ", await client.ReadReplyAsync());
+
+            if (cancelFirst)
+            {
+                cancellationTokenSource.Cancel();
+            }
+
+            server.Dispose();
+
+            // the loop that accepts the connections is waiting for a session slot, it must not wait forever
+            Assert.True(await Task.WhenAny(start, Task.Delay(WaitTimeout, Cancellation)) == start, "StartAsync does not complete after the server has been disposed");
+            Assert.True(server.ShutdownTask.IsCompleted);
+            await Assert.ThrowsAnyAsync<SocketException>(async () =>
+            {
+                using var lateClient = new TcpClient();
+                await lateClient.ConnectAsync(IPAddress.Loopback, listenerFactory.Port, Cancellation);
+            });
+        }
+
+        [Fact]
+        public async Task SeveralEndpoints_ShareTheSessionLimit()
+        {
+            var listenerFactory = new CountingEndpointListenerFactory();
+            var serviceProvider = new ServiceProvider();
+            serviceProvider.Add(listenerFactory);
+            var options = new SmtpServerOptionsBuilder()
+                .ServerName("localhost")
+                .MaxConcurrentSessions(1)
+                .Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint))
+                .Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint))
+                .Build();
+            using var server = new SmtpServer(options, serviceProvider);
+            var start = server.StartAsync(Cancellation);
+            Assert.Equal(2, listenerFactory.Ports.Count);
+
+            using var firstTcpClient = new TcpClient();
+            await firstTcpClient.ConnectAsync(IPAddress.Loopback, listenerFactory.Ports[0], Cancellation);
+            using var first = new TestClient(firstTcpClient);
+            Assert.StartsWith("220 ", await first.ReadReplyAsync());
+
+            // the client of the other endpoint has to wait, whether its connection has already been accepted or not
+            using var secondTcpClient = new TcpClient();
+            await secondTcpClient.ConnectAsync(IPAddress.Loopback, listenerFactory.Ports[1], Cancellation);
+            using var second = new TestClient(secondTcpClient);
+            var greeting = second.ReadReplyAsync(WaitTimeout + WaitTimeout);
+            await Task.Delay(300, Cancellation);
+            Assert.False(greeting.IsCompleted, "a second session has been started although only one session is allowed");
+
+            Assert.StartsWith("221 ", await first.CommandAsync("QUIT"));
+            Assert.StartsWith("220 ", await greeting);
+
+            server.Dispose();
+            await start.WaitAsync(WaitTimeout, Cancellation);
+        }
+
         [Fact]
         public async Task SlowSessionCreatedHandler_DoesNotBlockOtherClients()
         {
@@ -261,10 +336,16 @@ namespace Nager.SmtpServerCore.Tests
 
             public CountingEndpointListenerFactory()
             {
-                EndpointStarted += (_, args) => Port = ((IPEndPoint)args.LocalEndPoint).Port;
+                EndpointStarted += (_, args) =>
+                {
+                    Port = ((IPEndPoint)args.LocalEndPoint).Port;
+                    Ports.Add(Port);
+                };
             }
 
             public int Port { get; private set; }
+
+            public List<int> Ports { get; } = new();
 
             public int AcceptedConnections => Volatile.Read(ref _acceptedConnections);
 
