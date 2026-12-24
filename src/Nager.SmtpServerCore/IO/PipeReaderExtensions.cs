@@ -15,6 +15,8 @@ namespace Nager.SmtpServerCore.IO
         static readonly byte[] CRLF = { 13, 10 };
         static readonly byte[] DotBlock = { 13, 10, 46, 13, 10 };
         static readonly byte[] DotBlockStuffing = { 13, 10, 46, 46 };
+        static readonly byte[] EmptyDotBlock = { 46, 13, 10 };
+        static readonly byte[] StuffedDot = { 46, 46 };
 
         /// <summary>
         /// Read from the reader until the sequence is found.
@@ -161,6 +163,28 @@ namespace Nager.SmtpServerCore.IO
                 throw new ArgumentNullException(nameof(reader));
             }
 
+            // the block starts at the beginning of a line: a dot that is followed by CRLF ends it right away, the message has no content
+            var read = await reader.ReadAtLeastAsync(EmptyDotBlock.Length, cancellationToken);
+
+            if (StartsWith(read.Buffer, EmptyDotBlock))
+            {
+                var end = read.Buffer.GetPosition(EmptyDotBlock.Length);
+
+                try
+                {
+                    await func(ReadOnlySequence<byte>.Empty);
+                }
+                finally
+                {
+                    reader.AdvanceTo(end);
+                }
+
+                return;
+            }
+
+            // nothing has been consumed, the block is read from its start again
+            reader.AdvanceTo(read.Buffer.Start);
+
             await ReadUntilAsync(
                 reader,
                 DotBlock,
@@ -174,8 +198,37 @@ namespace Nager.SmtpServerCore.IO
                 0,
                 cancellationToken);
 
+            static bool StartsWith(ReadOnlySequence<byte> buffer, byte[] value)
+            {
+                if (buffer.Length < value.Length)
+                {
+                    return false;
+                }
+
+                var i = 0;
+
+                foreach (var memory in buffer.Slice(0, value.Length))
+                {
+                    foreach (var item in memory.Span)
+                    {
+                        if (item != value[i++])
+                        {
+                            return false;
+                        }
+                    }
+                }
+
+                return true;
+            }
+
             static ReadOnlySequence<byte> Unstuff(ReadOnlySequence<byte> buffer)
             {
+                // the first line is not preceded by a CRLF, its additional dot has to be removed as well
+                if (StartsWith(buffer, StuffedDot))
+                {
+                    buffer = buffer.Slice(1);
+                }
+
                 var head = buffer.GetPosition(0);
                 var start = head;
 

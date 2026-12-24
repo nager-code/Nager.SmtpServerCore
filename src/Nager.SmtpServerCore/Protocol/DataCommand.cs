@@ -60,9 +60,15 @@ namespace Nager.SmtpServerCore.Protocol
             {
                 throw;
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.TransactionFailed), cancellationToken).ConfigureAwait(false);
+                if (exception is OperationCanceledException == false)
+                {
+                    // the client is only told that the transaction failed, the application has to be able to find out why
+                    context.RaiseResponseException(new SmtpResponseException(SmtpResponse.TransactionFailed, exception));
+                }
+
+                await context.Pipe.Output.WriteReplyAsync(SmtpResponse.TransactionFailed, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 

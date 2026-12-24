@@ -37,6 +37,18 @@ namespace Nager.SmtpServerCore.Protocol
         }
 
         /// <summary>
+        /// Constructor.
+        /// </summary>
+        /// <param name="response">The response to raise in the exception.</param>
+        /// <param name="innerException">The exception that is the cause of the response, e.g. the failure of a message store.</param>
+        public SmtpResponseException(SmtpResponse response, Exception innerException) : base(innerException?.Message, innerException)
+        {
+            Response = response;
+            IsQuitRequested = false;
+            Properties = Empty;
+        }
+
+        /// <summary>
         /// The response to return to the client.
         /// </summary>
         public SmtpResponse Response { get; }

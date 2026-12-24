@@ -75,9 +75,20 @@ namespace Nager.SmtpServerCore
                         throw new SmtpResponseException(errorResponse);
                     }
 
-                    if (await ExecuteAsync(command, context, cancellationToken).ConfigureAwait(false))
+                    var transition = false;
+
+                    try
                     {
-                        _stateMachine.Transition(context);
+                        transition = await ExecuteAsync(command, context, cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // the content of a message has been transferred even when the message is not accepted,
+                        // the transaction is over and the client starts the next one with MAIL
+                        if (transition || command is DataCommand)
+                        {
+                            _stateMachine.Transition(context);
+                        }
                     }
 
                     retries = _context.ServerOptions.MaxRetryCount;

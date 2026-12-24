@@ -5,7 +5,9 @@ using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Storage;
 using Nager.SmtpServerCore.Tests.Mocks;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -97,6 +99,96 @@ namespace Nager.SmtpServerCore.Tests
             Assert.True(closedAt > rejectedAt, "the 550 reply must be sent before the 221 for QUIT");
         }
 
+        [Fact]
+        public async Task UnexpectedStoreFailure_IsReportedToTheApplication()
+        {
+            var storeFailure = new InvalidOperationException("storage is down");
+            var smtp = SmtpTestSession.Create(Message + EndOfData, MessageStoreThatThrows(storeFailure));
+            var reported = new List<SmtpResponseException>();
+            smtp.Context.ResponseException += (_, args) => reported.Add(args.Exception);
+
+            await smtp.ExecuteDataCommandAsync();
+
+            // the reply does not say why the message was not stored, without the event nobody would notice
+            var exception = Assert.Single(reported);
+            Assert.Same(storeFailure, exception.InnerException);
+            Assert.Equal(SmtpReplyCode.TransactionFailed, exception.Response.ReplyCode);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task FailedMessage_EndsTheTransaction(bool rejectedByTheStore)
+        {
+            Exception failure = rejectedByTheStore
+                ? Reject(SmtpReplyCode.MailboxUnavailable, "rejected by policy")
+                : new InvalidOperationException("storage is down");
+            var dialogue = string.Concat(
+                "EHLO client.example.com\r\n",
+                "MAIL FROM:<sender@example.com>\r\n",
+                "RCPT TO:<recipient@example.com>\r\n",
+                "DATA\r\n",
+                Message, EndOfData,
+                "MAIL FROM:<next@example.com>\r\n",
+                "QUIT\r\n");
+            var smtp = SmtpTestSession.Create(dialogue, MessageStoreThatThrows(failure));
+
+            await smtp.RunSessionAsync();
+
+            // greeting, EHLO (4 lines), MAIL, RCPT, DATA, message, MAIL, QUIT
+            var replies = smtp.ServerOutput.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Where(line => line.StartsWith("250-") == false).ToArray();
+
+            Assert.StartsWith("5", replies[5]);
+            Assert.True(replies[6] == "250 Ok", $"the next message could not be started: {replies[6]}");
+        }
+
+        [Fact]
+        public async Task EmptyMessage_IsTerminatedByASingleDot()
+        {
+            var messageStore = new CapturingMessageStore();
+            var smtp = SmtpTestSession.Create(EndOfData + "NOOP\r\n", messageStore);
+
+            var successful = await smtp.ExecuteDataCommandAsync();
+
+            Assert.True(successful);
+            Assert.Equal(string.Empty, Assert.Single(messageStore.Messages));
+            Assert.EndsWith("250 Ok\r\n", smtp.ServerOutput);
+        }
+
+        [Fact]
+        public async Task EmptyMessage_DoesNotConsumeTheCommandsThatFollow()
+        {
+            var messageStore = new CapturingMessageStore();
+            var dialogue = string.Concat(
+                "EHLO client.example.com\r\n",
+                "MAIL FROM:<sender@example.com>\r\n",
+                "RCPT TO:<recipient@example.com>\r\n",
+                "DATA\r\n",
+                EndOfData,
+                "MAIL FROM:<sender@example.com>\r\n",
+                "RCPT TO:<recipient@example.com>\r\n",
+                "DATA\r\n",
+                Message, EndOfData,
+                "QUIT\r\n");
+            var smtp = SmtpTestSession.Create(dialogue, messageStore);
+
+            await smtp.RunSessionAsync();
+
+            Assert.Equal(new[] { string.Empty, Message.TrimEnd('\r', '\n') }, messageStore.Messages);
+            Assert.EndsWith("221 bye\r\n", smtp.ServerOutput);
+        }
+
+        [Fact]
+        public async Task DotStuffing_IsRemovedFromEveryLineIncludingTheFirst()
+        {
+            var messageStore = new CapturingMessageStore();
+            var smtp = SmtpTestSession.Create("..first\r\n..second\r\nthird\r\n" + EndOfData, messageStore);
+
+            await smtp.ExecuteDataCommandAsync();
+
+            Assert.Equal(".first\r\n.second\r\nthird", Assert.Single(messageStore.Messages));
+        }
+
         // ----- test infrastructure -----
 
         static SmtpResponseException Reject(SmtpReplyCode code, string message)
@@ -147,6 +239,8 @@ namespace Nager.SmtpServerCore.Tests
             }
 
             public string ServerOutput => _client.ServerOutput;
+
+            public ISessionContext Context => _context;
 
             public Task<bool> ExecuteDataCommandAsync()
                 => new DataCommand().ExecuteAsync(_context, CancellationToken.None);
