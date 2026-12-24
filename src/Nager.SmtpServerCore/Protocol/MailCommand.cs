@@ -2,7 +2,10 @@
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Storage;
+using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -48,7 +51,11 @@ namespace Nager.SmtpServerCore.Protocol
             context.Transaction.Parameters = Parameters;
 
             // check if a size has been defined
-            var size = GetMessageSize();
+            if (TryGetMessageSize(out var size) == false)
+            {
+                await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.SyntaxError, "invalid SIZE parameter"), cancellationToken).ConfigureAwait(false);
+                return false;
+            }
 
             // check against the server supplied maximum
             if (context.ServerOptions.MaxMessageSizeOptions.Length > 0 && size > context.ServerOptions.MaxMessageSizeOptions.Length)
@@ -61,7 +68,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             using var container = new DisposableContainer<IMailboxFilter>(mailboxFilter);
 
-            switch (await container.Instance.CanAcceptFromAsync(context, Address, size, cancellationToken).ConfigureAwait(false))
+            switch (await container.Instance.CanAcceptFromAsync(context, Address, (int)Math.Min(size, int.MaxValue), cancellationToken).ConfigureAwait(false))
             {
                 case true:
                     context.Transaction.From = Address;
@@ -79,15 +86,29 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Gets the estimated message size supplied from the ESMTP command extension.
         /// </summary>
-        /// <returns>The estimated message size that was supplied by the client.</returns>
-        int GetMessageSize()
+        /// <param name="size">The estimated message size that was supplied by the client, 0 if the client did not supply one.</param>
+        /// <returns>false if the client supplied a size that is not a number, true otherwise.</returns>
+        bool TryGetMessageSize(out long size)
         {
+            size = 0;
+
             if (Parameters.TryGetValue("SIZE", out var value) == false)
             {
-                return 0;
+                return true;
             }
 
-            return int.TryParse(value, out var size) == false ? 0 : size;
+            if (string.IsNullOrEmpty(value) || value.All(ch => ch >= '0' && ch <= '9') == false)
+            {
+                return false;
+            }
+
+            // a number that is too large to be parsed is larger than every limit
+            if (long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out size) == false)
+            {
+                size = long.MaxValue;
+            }
+
+            return true;
         }
 
         /// <summary>

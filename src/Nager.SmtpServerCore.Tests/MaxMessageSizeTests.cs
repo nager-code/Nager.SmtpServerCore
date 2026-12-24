@@ -63,6 +63,35 @@ namespace Nager.SmtpServerCore.Tests
             Assert.StartsWith("552 ", Encoding.ASCII.GetString(output.ToArray()));
         }
 
+        [Theory]
+        [InlineData("3000000000")]
+        [InlineData("99999999999999999999")]
+        public async Task DeclaredSize_AboveTheRangeOfAnInteger_IsRejected(string size)
+        {
+            var (context, output) = CreateContext(new SmtpServerOptionsBuilder().ServerName("localhost").MaxMessageSize(1000).Build());
+            var parameters = new Dictionary<string, string> { { "SIZE", size } };
+
+            var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context, Cancellation);
+
+            Assert.False(successful);
+            Assert.StartsWith("552 ", Encoding.ASCII.GetString(output.ToArray()));
+        }
+
+        [Theory]
+        [InlineData("-1")]
+        [InlineData("1e3")]
+        [InlineData("large")]
+        public async Task DeclaredSize_ThatIsNotANumber_IsRejected(string size)
+        {
+            var (context, output) = CreateContext(new SmtpServerOptionsBuilder().ServerName("localhost").MaxMessageSize(1000).Build());
+            var parameters = new Dictionary<string, string> { { "SIZE", size } };
+
+            var successful = await new MailCommand(new Mailbox("sender@example.com"), parameters).ExecuteAsync(context, Cancellation);
+
+            Assert.False(successful);
+            Assert.StartsWith("501 ", Encoding.ASCII.GetString(output.ToArray()));
+        }
+
         [Fact]
         public async Task WithoutLength_SizeIsNotAdvertisedInEhlo()
         {

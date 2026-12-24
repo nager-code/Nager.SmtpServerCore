@@ -136,11 +136,16 @@ namespace Nager.SmtpServerCore.IO
 
         internal static bool CaseInsensitiveStringEquals(this ReadOnlySequence<byte> buffer, ref Span<char> text)
         {
+            if (buffer.Length != text.Length)
+            {
+                return false;
+            }
+
             if (buffer.IsSingleSegment)
             {
                 var span = buffer.First.Span;
 
-                return text.Length == span.Length && CaseInsensitiveStringEquals(span, text, 0);
+                return CaseInsensitiveStringEquals(span, text, 0);
             }
 
             var i = 0;
@@ -158,7 +163,7 @@ namespace Nager.SmtpServerCore.IO
                 i += span.Length;
             }
 
-            return i == text.Length;
+            return true;
         }
 
         static bool CaseInsensitiveStringEquals(ReadOnlySpan<byte> span, ReadOnlySpan<char> text, int offset)
@@ -167,7 +172,8 @@ namespace Nager.SmtpServerCore.IO
             {
                 var ch = (char)span[i];
 
-                if (char.ToUpper(ch) != char.ToUpper(text[i + offset]))
+                // the commands are ASCII, the comparison must not depend on the culture of the thread (e.g. the Turkish i)
+                if (char.ToUpperInvariant(ch) != char.ToUpperInvariant(text[i + offset]))
                 {
                     return false;
                 }

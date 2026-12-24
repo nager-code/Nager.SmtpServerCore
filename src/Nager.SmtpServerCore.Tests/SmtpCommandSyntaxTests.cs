@@ -1,0 +1,175 @@
+﻿using Nager.SmtpServerCore.ComponentModel;
+using Nager.SmtpServerCore.IO;
+using Nager.SmtpServerCore.Protocol;
+using Nager.SmtpServerCore.Tests.Helpers;
+using Nager.SmtpServerCore.Tests.Mocks;
+using System;
+using System.Buffers;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace Nager.SmtpServerCore.Tests
+{
+    /// <summary>
+    /// Verifies that the <see cref="SmtpParser"/> reads a command the same way no matter how it arrives,
+    /// and that a client which sends an invalid command gets a reply that says why.
+    /// </summary>
+    public sealed class SmtpCommandSyntaxTests
+    {
+        static bool TryMake(ReadOnlySequence<byte> buffer, out SmtpCommand command, out SmtpResponse errorResponse)
+            => new SmtpParser(new SmtpCommandFactory()).TryMake(ref buffer, out command, out errorResponse);
+
+        static bool TryMake(string line, out SmtpCommand command, out SmtpResponse errorResponse)
+            => TryMake(new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(line)), out command, out errorResponse);
+
+        static ReadOnlySequence<byte> InSegments(params string[] values)
+        {
+            var segments = new ByteArraySegmentList();
+
+            foreach (var value in values)
+            {
+                segments.Append(Encoding.UTF8.GetBytes(value));
+            }
+
+            return segments.Build();
+        }
+
+        [Fact]
+        public void Command_IsReadTheSameWayWhereverItIsSplitIntoSegments()
+        {
+            // a command that crosses the boundary of two blocks of the receive buffer arrives in two segments
+            const string line = "MAIL FROM:<user@example.com> SIZE=1234 BODY=8BITMIME";
+
+            for (var i = 1; i < line.Length; i++)
+            {
+                var successful = TryMake(InSegments(line.Substring(0, i), line.Substring(i)), out var command, out var errorResponse);
+
+                Assert.True(successful, $"split after '{line.Substring(0, i)}': {errorResponse?.Message}");
+
+                var mail = Assert.IsType<MailCommand>(command);
+                Assert.Equal("user", mail.Address.User);
+                Assert.Equal("example.com", mail.Address.Host);
+                Assert.Equal("1234", mail.Parameters["SIZE"]);
+                Assert.Equal("8BITMIME", mail.Parameters["BODY"]);
+            }
+        }
+
+        [Fact]
+        public void UnknownCommand_InSegments_IsRejected()
+        {
+            // starts like EHLO but is longer
+            var successful = TryMake(InSegments("EH", "LOXYZ"), out _, out var errorResponse);
+
+            Assert.False(successful);
+            Assert.Equal(SmtpReplyCode.CommandNotImplemented, errorResponse.ReplyCode);
+        }
+
+        [Theory]
+        [InlineData("en-US")]
+        [InlineData("tr-TR")]
+        public void LowercaseCommand_IsRecognizedInEveryCulture(string culture)
+        {
+            var previousCulture = CultureInfo.CurrentCulture;
+
+            try
+            {
+                // the upper case of i is not I in Turkish
+                CultureInfo.CurrentCulture = new CultureInfo(culture);
+
+                Assert.True(TryMake("mail from:<from@example.com>", out var command, out var errorResponse), errorResponse?.Message);
+                Assert.IsType<MailCommand>(command);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previousCulture;
+            }
+        }
+
+        [Theory]
+        [InlineData("EHLO client\nMAIL FROM:<smuggled@evil.test>")]
+        [InlineData("MAIL FROM:<from@example.com>\rRCPT TO:<smuggled@evil.test>")]
+        [InlineData("NOOP\0")]
+        public void ControlCharacter_IsRejected(string line)
+        {
+            var successful = TryMake(line, out _, out var errorResponse);
+
+            Assert.False(successful);
+            Assert.Equal(SmtpReplyCode.SyntaxError, errorResponse.ReplyCode);
+        }
+
+        [Theory]
+        [InlineData("MAIL TO:<from@example.com>", SmtpReplyCode.SyntaxError, "FROM")]
+        [InlineData("RCPT FROM:<to@example.com>", SmtpReplyCode.SyntaxError, "TO")]
+        [InlineData("MAIL FROM:<from@example.com> SIZE=1 SIZE=2", SmtpReplyCode.SyntaxError, "parameters")]
+        [InlineData("MAIL FROM:<from@example.com> SIZE=2000 ;garbage", SmtpReplyCode.SyntaxError, "parameters")]
+        [InlineData("RCPT TO:<to@example.com> NOTIFY=NEVER !!!", SmtpReplyCode.SyntaxError, "parameters")]
+        [InlineData("AUTH CRAM-MD5", SmtpReplyCode.CommandParameterNotImplemented, "authentication")]
+        public void InvalidCommand_IsRejectedWithTheReason(string line, SmtpReplyCode replyCode, string reason)
+        {
+            var successful = TryMake(line, out _, out var errorResponse);
+
+            Assert.False(successful);
+            Assert.Equal(replyCode, errorResponse.ReplyCode);
+            Assert.Contains(reason, errorResponse.Message);
+        }
+
+        [Theory]
+        [InlineData("NOOP")]
+        [InlineData("NOOP keepalive")]
+        public void Noop_CanBeFollowedByAText(string line)
+        {
+            Assert.True(TryMake(line, out var command, out var errorResponse), errorResponse?.Message);
+            Assert.IsType<NoopCommand>(command);
+        }
+
+        [Fact]
+        public void Rcpt_IgnoresWellFormedParameters()
+        {
+            Assert.True(TryMake("RCPT TO:<to@example.com> NOTIFY=NEVER", out var command, out var errorResponse), errorResponse?.Message);
+            Assert.Equal("to", Assert.IsType<RcptCommand>(command).Address.User);
+        }
+
+        [Fact]
+        public async Task InvalidCommand_GetsAReplyAndTheSessionContinues()
+        {
+            var client = new MockClientStream("EHLO client\r\nMAIL FROM:<from@example.com> SIZE=1 SIZE=2\r\nNOOP\r\nQUIT\r\n");
+            var options = new SmtpServerOptionsBuilder().ServerName("localhost").Build();
+            var context = new SmtpSessionContext(new ServiceProvider(), options, new EndpointDefinitionBuilder().Build())
+            {
+                Pipe = new SecurableDuplexPipe(client, () => { })
+            };
+
+            await new SmtpSession(context).RunAsync(TestContext.Current.CancellationToken);
+
+            // the greeting and the reply to EHLO come first
+            var replies = client.ServerOutput.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Where(line => line.StartsWith("250-") == false).Skip(2).ToArray();
+
+            Assert.Equal(3, replies.Length);
+            Assert.StartsWith("501 invalid parameters", replies[0]);
+            Assert.Equal("250 Ok", replies[1]);
+            Assert.StartsWith("221 ", replies[2]);
+        }
+
+        [Fact]
+        public async Task PipelinedCommands_AreAllAnswered()
+        {
+            // 600 commands do not fit into one block of the receive buffer
+            const int repetitions = 300;
+            await using var server = TestServer.Start();
+            using var client = await server.ConnectAndReadGreetingAsync();
+            await client.CommandAsync("EHLO client");
+
+            await client.SendAsync(string.Concat(Enumerable.Repeat("MAIL FROM:<user@example.com> SIZE=1234 BODY=8BITMIME\r\nRSET\r\n", repetitions)));
+
+            for (var i = 0; i < repetitions * 2; i++)
+            {
+                var reply = await client.ReadReplyAsync();
+
+                Assert.True(reply == "250 Ok", $"reply {i + 1} of {repetitions * 2} is '{reply}', {server.DescribeFaults()}");
+            }
+        }
+    }
+}

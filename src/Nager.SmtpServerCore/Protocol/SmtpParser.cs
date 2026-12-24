@@ -16,8 +16,11 @@ namespace Nager.SmtpServerCore.Protocol
         delegate bool TryMakeDelegate(ref TokenReader reader, out SmtpCommand command, out SmtpResponse errorResponse);
 
         static readonly SmtpResponse UnrecognizedCommand = new SmtpResponse(SmtpReplyCode.CommandNotImplemented, "Unrecognized command");
+        static readonly SmtpResponse ControlCharacterNotAllowed = new SmtpResponse(SmtpReplyCode.SyntaxError, "a command must not contain control characters");
+        static readonly SmtpResponse InvalidParameters = new SmtpResponse(SmtpReplyCode.SyntaxError, "invalid parameters");
 
         readonly ISmtpCommandFactory _smtpCommandFactory;
+        readonly TryMakeDelegate[] _commandParsers;
 
         /// <summary>
         /// Smtp Parser
@@ -26,6 +29,20 @@ namespace Nager.SmtpServerCore.Protocol
         public SmtpParser(ISmtpCommandFactory smtpCommandFactory)
         {
             _smtpCommandFactory = smtpCommandFactory;
+
+            _commandParsers =
+            [
+                TryMakeEhlo,
+                TryMakeHelo,
+                TryMakeMail,
+                TryMakeRcpt,
+                TryMakeData,
+                TryMakeQuit,
+                TryMakeRset,
+                TryMakeNoop,
+                TryMakeStartTls,
+                TryMakeAuth
+            ];
         }
 
         /// <summary>
@@ -37,30 +54,53 @@ namespace Nager.SmtpServerCore.Protocol
         /// <returns>Returns true if a command could be made, false if not.</returns>
         public bool TryMake(ref ReadOnlySequence<byte> buffer, out SmtpCommand command, out SmtpResponse errorResponse)
         {
-            return Make(buffer, TryMakeEhlo, out command, out errorResponse)
-                || Make(buffer, TryMakeHelo, out command, out errorResponse)
-                || Make(buffer, TryMakeMail, out command, out errorResponse)
-                || Make(buffer, TryMakeRcpt, out command, out errorResponse)
-                || Make(buffer, TryMakeData, out command, out errorResponse)
-                || Make(buffer, TryMakeQuit, out command, out errorResponse)
-                || Make(buffer, TryMakeRset, out command, out errorResponse)
-                || Make(buffer, TryMakeNoop, out command, out errorResponse)
-                || Make(buffer, TryMakeStartTls, out command, out errorResponse)
-                || Make(buffer, TryMakeAuth, out command, out errorResponse)
-                || Make(buffer, MakeUnrecognized, out command, out errorResponse);
-
-            static bool Make(ReadOnlySequence<byte> buffer, TryMakeDelegate tryMakeDelegate, out SmtpCommand command, out SmtpResponse errorResponse)
+            // a line ends with CRLF only, a single CR or LF must not smuggle a second command into the line
+            if (ContainsControlCharacter(buffer))
             {
-                var reader = new TokenReader(buffer);
+                command = null;
+                errorResponse = ControlCharacterNotAllowed;
 
-                return tryMakeDelegate(ref reader, out command, out errorResponse);
+                return false;
             }
-        }
 
-        static bool MakeUnrecognized(ref TokenReader reader, out SmtpCommand command, out SmtpResponse errorResponse)
-        {
+            // the tokens are read from one block of memory, a command that has been received in several blocks is copied
+            var line = buffer.IsSingleSegment ? buffer : new ReadOnlySequence<byte>(buffer.ToArray());
+
+            foreach (var tryMakeCommand in _commandParsers)
+            {
+                var reader = new TokenReader(line);
+
+                if (tryMakeCommand(ref reader, out command, out errorResponse))
+                {
+                    return true;
+                }
+
+                // the command has been recognized but it is not valid, the client is told why
+                if (errorResponse != null)
+                {
+                    return false;
+                }
+            }
+
             command = null;
             errorResponse = UnrecognizedCommand;
+
+            return false;
+        }
+
+        static bool ContainsControlCharacter(ReadOnlySequence<byte> buffer)
+        {
+            foreach (var memory in buffer)
+            {
+                foreach (var value in memory.Span)
+                {
+                    // the tab is tolerated as whitespace
+                    if ((value < 32 && value != 9) || value == 127)
+                    {
+                        return true;
+                    }
+                }
+            }
 
             return false;
         }
@@ -207,16 +247,34 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
-            reader.Skip(TokenKind.Space);
-
             // match the optional (ESMTP) parameters
-            if (reader.TryMake(TryMakeMailParameters, out IReadOnlyDictionary<string, string> parameters) == false)
+            if (TryMakeOptionalParameters(ref reader, out var parameters) == false)
             {
-                parameters = new Dictionary<string, string>();
+                errorResponse = InvalidParameters;
+                return false;
             }
 
             command = _smtpCommandFactory.CreateMail(mailbox, parameters);
             return true;
+        }
+
+        /// <summary>
+        /// Try to make the optional parameters that follow the path of a MAIL or RCPT command, the command has to end after them.
+        /// </summary>
+        /// <param name="reader">The reader to perform the operation on.</param>
+        /// <param name="parameters">The parameters that were made, empty if there are none.</param>
+        /// <returns>true if there are no parameters or all of them could be made, false if not.</returns>
+        bool TryMakeOptionalParameters(ref TokenReader reader, out IReadOnlyDictionary<string, string> parameters)
+        {
+            reader.Skip(TokenKind.Space);
+
+            if (reader.Peek().Kind == TokenKind.None)
+            {
+                parameters = new Dictionary<string, string>();
+                return true;
+            }
+
+            return reader.TryMake(TryMakeMailParameters, out parameters);
         }
 
         /// <summary>
@@ -270,12 +328,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             reader.Skip(TokenKind.Space);
 
-            if (TryMakeToLiteral(ref reader) == false)
-            {
-                return false;
-            }
-
-            if (reader.Take().Kind != TokenKind.Colon)
+            if (TryMakeToLiteral(ref reader) == false || reader.Take().Kind != TokenKind.Colon)
             {
                 errorResponse = new SmtpResponse(SmtpReplyCode.SyntaxError, "missing the TO:");
                 return false;
@@ -290,7 +343,12 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
-            // TODO: support optional service extension parameters here
+            // no extension with a parameter for RCPT is supported, the parameters are ignored but they have to be well formed
+            if (TryMakeOptionalParameters(ref reader, out _) == false)
+            {
+                errorResponse = InvalidParameters;
+                return false;
+            }
 
             command = _smtpCommandFactory.CreateRcpt(mailbox);
             return true;
@@ -433,7 +491,8 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
-            if (TryMakeEnd(ref reader) == false)
+            // NOOP can be followed by a text that has no meaning (RFC 5321 section 4.1.1.9)
+            if (reader.Peek().Kind != TokenKind.None && reader.Peek().Kind != TokenKind.Space)
             {
                 errorResponse = SmtpResponse.SyntaxError;
                 return false;
@@ -570,6 +629,10 @@ namespace Nager.SmtpServerCore.Protocol
 
             if (TryMakeAuthenticationMethod(ref reader, out var authenticationMethod) == false)
             {
+                errorResponse = reader.Peek().Kind == TokenKind.None
+                    ? SmtpResponse.SyntaxError
+                    : new SmtpResponse(SmtpReplyCode.CommandParameterNotImplemented, "unrecognized authentication type");
+
                 return false;
             }
 
@@ -1547,7 +1610,17 @@ namespace Nager.SmtpServerCore.Protocol
                 }
 
                 dictionary ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                dictionary.Add(StringUtil.Create(keyword), StringUtil.Create(value));
+
+                var name = StringUtil.Create(keyword);
+
+                // a parameter can only be given once
+                if (dictionary.ContainsKey(name))
+                {
+                    parameters = null;
+                    return false;
+                }
+
+                dictionary.Add(name, StringUtil.Create(value));
 
                 reader.Skip(TokenKind.Space);
             }
