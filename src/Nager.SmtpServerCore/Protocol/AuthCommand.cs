@@ -115,7 +115,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="context">The execution context to operate on.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The credentials, null if the client did not send valid credentials.</returns>
-        async Task<(string User, string Password)?> ReadPlainCredentialsAsync(ISessionContext context, CancellationToken cancellationToken)
+        async Task<(string User, string Password)?> ReadPlainCredentialsAsync(SmtpSessionContext context, CancellationToken cancellationToken)
         {
             var authentication = Parameter;
 
@@ -152,7 +152,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="context">The execution context to operate on.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The credentials, null if the client did not send valid credentials.</returns>
-        async Task<(string User, string Password)?> ReadLoginCredentialsAsync(ISessionContext context, CancellationToken cancellationToken)
+        async Task<(string User, string Password)?> ReadLoginCredentialsAsync(SmtpSessionContext context, CancellationToken cancellationToken)
         {
             var encodedUser = Parameter;
 
@@ -185,12 +185,12 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="challenge">The challenge to send.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The line that the client sent, null if the connection has been closed.</returns>
-        static async Task<string?> ChallengeAsync(ISessionContext context, string challenge, CancellationToken cancellationToken)
+        static async Task<string?> ChallengeAsync(SmtpSessionContext context, string challenge, CancellationToken cancellationToken)
         {
             await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ContinueWithAuth, challenge), cancellationToken).ConfigureAwait(false);
 
             // the client has as much time for its response as for a command
-            using var timeout = new CancellationTokenSource(context.ServerOptions.CommandWaitTimeout);
+            using var timeout = new CancellationTokenSource(context.ServerOptions.CommandWaitTimeout, context.TimeProvider);
             using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
 
             try

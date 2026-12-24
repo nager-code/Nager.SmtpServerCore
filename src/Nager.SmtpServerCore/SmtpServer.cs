@@ -418,7 +418,7 @@ namespace Nager.SmtpServerCore
 
                     try
                     {
-                        await Task.Delay(retryDelay, listenerToken).ConfigureAwait(false);
+                        await Task.Delay(retryDelay, _serviceSource.TimeProvider, listenerToken).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) { }
 

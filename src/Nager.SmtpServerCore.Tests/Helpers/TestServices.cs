@@ -2,6 +2,7 @@
 using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Storage;
+using System;
 
 namespace Nager.SmtpServerCore.Tests.Helpers
 {
@@ -16,6 +17,8 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         IUserAuthenticator? _userAuthenticator;
         ISmtpCommandFactory _commandFactory = new SmtpCommandFactory();
 
+        TimeProvider _timeProvider = TimeProvider.System;
+
         public IEndpointListenerFactory EndpointListenerFactory { get; private set; } = new EndpointListenerFactory();
 
         public void Add(IMessageStore messageStore) => _messageStore = messageStore;
@@ -28,6 +31,8 @@ namespace Nager.SmtpServerCore.Tests.Helpers
 
         public void Add(IEndpointListenerFactory endpointListenerFactory) => EndpointListenerFactory = endpointListenerFactory;
 
+        public void Add(TimeProvider timeProvider) => _timeProvider = timeProvider;
+
         public SmtpServerServices Build()
         {
             return new SmtpServerServices
@@ -37,6 +42,7 @@ namespace Nager.SmtpServerCore.Tests.Helpers
                 UserAuthenticator = _userAuthenticator,
                 CommandFactory = _commandFactory,
                 EndpointListenerFactory = EndpointListenerFactory,
+                TimeProvider = _timeProvider,
             };
         }
 

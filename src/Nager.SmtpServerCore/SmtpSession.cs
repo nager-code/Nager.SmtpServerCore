@@ -110,7 +110,7 @@ namespace Nager.SmtpServerCore
                 catch (OperationCanceledException)
                 {
                     // the client gets a moment to receive the farewell, a client that does not read what the server sends must not keep the session alive
-                    using var farewellTimeout = new CancellationTokenSource(FarewellTimeout);
+                    using var farewellTimeout = new CancellationTokenSource(FarewellTimeout, context.TimeProvider);
 
                     try
                     {
@@ -125,7 +125,7 @@ namespace Nager.SmtpServerCore
 
         async ValueTask<SmtpCommand?> ReadCommandAsync(SmtpSessionContext context, CancellationToken cancellationToken)
         {
-            var timeout = new CancellationTokenSource(context.ServerOptions.CommandWaitTimeout);
+            var timeout = new CancellationTokenSource(context.ServerOptions.CommandWaitTimeout, context.TimeProvider);
 
             var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
 

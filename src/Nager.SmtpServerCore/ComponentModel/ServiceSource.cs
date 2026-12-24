@@ -20,6 +20,11 @@ namespace Nager.SmtpServerCore.ComponentModel
         internal abstract IEndpointListenerFactory EndpointListenerFactory { get; }
 
         /// <summary>
+        /// Gets the clock of the timeouts.
+        /// </summary>
+        internal abstract TimeProvider TimeProvider { get; }
+
+        /// <summary>
         /// Gets a value indicating whether the application has a user authenticator, without it authentication is not offered.
         /// </summary>
         internal abstract bool HasUserAuthenticator { get; }
@@ -65,12 +70,15 @@ namespace Nager.SmtpServerCore.ComponentModel
                 ArgumentNullException.ThrowIfNull(services);
 
                 EndpointListenerFactory = services.EndpointListenerFactory;
+                TimeProvider = services.TimeProvider;
                 HasUserAuthenticator = services.UserAuthenticator != null;
 
                 _sessionServices = new InstanceSessionServices(services);
             }
 
             internal override IEndpointListenerFactory EndpointListenerFactory { get; }
+
+            internal override TimeProvider TimeProvider { get; }
 
             internal override bool HasUserAuthenticator { get; }
 
@@ -122,9 +130,12 @@ namespace Nager.SmtpServerCore.ComponentModel
                 _hasUserAuthenticator = new Lazy<bool>(() => IsRegistered(typeof(IUserAuthenticator)));
 
                 EndpointListenerFactory = serviceProvider.GetService(typeof(IEndpointListenerFactory)) as IEndpointListenerFactory ?? new EndpointListenerFactory();
+                TimeProvider = serviceProvider.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
             }
 
             internal override IEndpointListenerFactory EndpointListenerFactory { get; }
+
+            internal override TimeProvider TimeProvider { get; }
 
             internal override bool HasUserAuthenticator => _hasUserAuthenticator.Value;
 

@@ -2,6 +2,7 @@
 using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Storage;
+using System;
 
 namespace Nager.SmtpServerCore
 {
@@ -35,5 +36,10 @@ namespace Nager.SmtpServerCore
         /// Gets the factory that creates the listeners for the endpoints.
         /// </summary>
         public IEndpointListenerFactory EndpointListenerFactory { get; init; } = new EndpointListenerFactory();
+
+        /// <summary>
+        /// Gets the clock of the timeouts, by default the clock of the system. A test passes its own to let a timeout elapse without waiting.
+        /// </summary>
+        public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
     }
 }

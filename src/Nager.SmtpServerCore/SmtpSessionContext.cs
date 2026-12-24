@@ -95,6 +95,11 @@ namespace Nager.SmtpServerCore
         internal SessionServices Services => _services ??= _serviceSource.CreateSessionServices();
 
         /// <summary>
+        /// Gets the clock of the timeouts.
+        /// </summary>
+        internal TimeProvider TimeProvider => _serviceSource.TimeProvider;
+
+        /// <summary>
         /// Gets a value indicating whether the application has a user authenticator, without it authentication is not offered.
         /// </summary>
         internal bool HasUserAuthenticator => _serviceSource.HasUserAuthenticator;

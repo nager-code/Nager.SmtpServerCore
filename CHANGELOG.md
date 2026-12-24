@@ -28,6 +28,7 @@
 
 - `SmtpServer.RunAsync(cancellationToken)` runs the server until the token is cancelled, `SmtpServer.StartAsync` returns when the server listens on all of its endpoints and `SmtpServer.StopAsync(cancellationToken)` stops listening and waits for the active sessions, which are cancelled when its token is. They fit `IHostedService` and the tests of an application, which no longer have to wait for the server to listen.
 - `SmtpServerServices` holds the services of the application with their types: `new SmtpServer(options, new SmtpServerServices { MessageStore = store })`. The message store is required, the mailbox filter, the user authenticator, the command factory and the endpoint listener factory are optional.
+- The timeouts run on a `TimeProvider`: the session timeout, the timeout of a command and of an authentication challenge and the delay after a failing accept. It is `SmtpServerServices.TimeProvider`, or the `TimeProvider` of the service provider, and the clock of the system by default. A test lets a timeout elapse with `FakeTimeProvider.Advance` instead of waiting for it.
 - `services.AddSmtpServer(options => ...)` registers the server and its options with `Microsoft.Extensions.DependencyInjection`. The library references `Microsoft.Extensions.DependencyInjection.Abstractions`.
 
 ### Changed

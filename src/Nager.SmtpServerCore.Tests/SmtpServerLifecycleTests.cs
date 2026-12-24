@@ -383,25 +383,5 @@ namespace Nager.SmtpServerCore.Tests
                 public void Dispose() => _listener.Dispose();
             }
         }
-
-        sealed class FailingEndpointListenerFactory : IEndpointListenerFactory, IEndpointListener
-        {
-            int _acceptCalls;
-
-            public int AcceptCalls => Volatile.Read(ref _acceptCalls);
-
-            public IEndpointListener CreateListener(EndpointDefinition endpointDefinition) => this;
-
-            public async Task<ISecurableDuplexPipe> GetPipeAsync(ISessionContext context, CancellationToken cancellationToken)
-            {
-                Interlocked.Increment(ref _acceptCalls);
-
-                await Task.Yield();
-
-                throw new SocketException((int)SocketError.TooManyOpenSockets);
-            }
-
-            public void Dispose() { }
-        }
     }
 }
