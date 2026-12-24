@@ -79,6 +79,18 @@ namespace Nager.SmtpServerCore.Tests
         }
 
         [Fact]
+        public async Task Server_DoesNotStart_WithAnEndpointWithoutAnAddress()
+        {
+            // neither Port nor Endpoint has been called for this endpoint, starting the server failed with a NullReferenceException
+            var options = new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(endpoint => endpoint.AuthenticationRequired(false)).Build();
+            using var server = new SmtpServer(options, new ServiceProvider());
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(TestContext.Current.CancellationToken));
+
+            Assert.Contains("no address", exception.Message);
+        }
+
+        [Fact]
         public void Server_CannotBeCreated_WithoutOptionsOrServices()
         {
             var options = new SmtpServerOptionsBuilder().Build();

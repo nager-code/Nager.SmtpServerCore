@@ -203,6 +203,11 @@ namespace Nager.SmtpServerCore
 
             foreach (var endpoint in _options.Endpoints)
             {
+                if (endpoint.Endpoint == null)
+                {
+                    throw new InvalidOperationException("An endpoint has no address to listen on, use the Port or Endpoint method of the EndpointDefinitionBuilder.");
+                }
+
                 if (endpoint.IsSecure && endpoint.CertificateFactory == null)
                 {
                     throw new InvalidOperationException($"The endpoint {endpoint.Endpoint} is secure but has no certificate.");
