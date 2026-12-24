@@ -19,6 +19,10 @@
 - AUTH PLAIN on behalf of another identity (authzid) is rejected, as is authentication data that is not valid Base64.
 - The library no longer makes its internals visible to an assembly named `SampleApp`.
 
+### Removed
+
+- `SmtpParser` reads the bytes of a command directly, it is several times faster and accepts and rejects the same commands as before. The public members that came with splitting a line into tokens have been removed: the types `TokenReader`, `Token` and `TokenKind`, and the methods of `SmtpParser` for the parts of a command (`TryMakeHelo`, `TryMakeMailbox`, ...). `SmtpParser.TryMake` for a line is unchanged.
+
 ### Fixed
 
 - Quoted addresses were unescaped as a regular expression: a client could put line breaks into the user of an address, and an invalid escape closed the session.

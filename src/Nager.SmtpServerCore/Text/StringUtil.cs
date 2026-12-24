@@ -46,15 +46,5 @@ namespace Nager.SmtpServerCore.Text
                 return encoding.GetString(buffer);
             }
         }
-
-        internal static string Create(ref ReadOnlySpan<byte> buffer)
-        {
-            return Create(ref buffer, Encoding.ASCII);
-        }
-
-        internal static string Create(ref ReadOnlySpan<byte> buffer, Encoding encoding)
-        {
-            return encoding.GetString(buffer);
-        }
     }
 }

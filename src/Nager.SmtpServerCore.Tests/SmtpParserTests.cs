@@ -1,6 +1,6 @@
-﻿using Nager.SmtpServerCore.Mail;
+﻿using Nager.SmtpServerCore.IO;
+using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Protocol;
-using Nager.SmtpServerCore.Text;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
@@ -11,24 +11,42 @@ namespace Nager.SmtpServerCore.Tests
 {
     public class SmtpParserTests
     {
-        static TokenReader CreateReader(string text)
-        {
-            var buffer = Encoding.UTF8.GetBytes(text);
+        /// <summary>
+        /// A rule of the syntax: it reads the line from the position and moves the position behind the text it has read.
+        /// </summary>
+        delegate bool Rule(ReadOnlySpan<byte> line, ref int position);
 
-            return new TokenReader(new ReadOnlySequence<byte>(buffer, 0, buffer.Length));
+        static bool TryMake(string text, out SmtpCommand command, out SmtpResponse errorResponse)
+        {
+            var buffer = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(text));
+
+            return new SmtpParser(new SmtpCommandFactory()).TryMake(ref buffer, out command, out errorResponse);
         }
 
-        static SmtpParser Parser => new SmtpParser(new SmtpCommandFactory());
+        /// <summary>
+        /// Applies the rule to the start of the text.
+        /// </summary>
+        /// <param name="rule">The rule to apply.</param>
+        /// <param name="text">The text to read.</param>
+        /// <param name="read">The part of the text that the rule has read.</param>
+        /// <returns>true if the text starts with something that follows the rule, false if not.</returns>
+        static bool TryRead(Rule rule, string text, out string read)
+        {
+            var line = Encoding.UTF8.GetBytes(text);
+            var position = 0;
+
+            var result = rule(line, ref position);
+
+            read = Encoding.UTF8.GetString(line, 0, position);
+
+            return result;
+        }
 
         [Fact]
         public void CanMakeUnrecognized()
         {
-            // arrange
-            var buffer = Encoding.UTF8.GetBytes("ABCDE FGHIJ KLMNO");
-            var sequence = new ReadOnlySequence<byte>(buffer, 0, buffer.Length);
-
             // act
-            var result = Parser.TryMake(ref sequence, out var command, out var errorResponse);
+            var result = TryMake("ABCDE FGHIJ KLMNO", out var command, out var errorResponse);
 
             // assert
             Assert.False(result);
@@ -39,11 +57,8 @@ namespace Nager.SmtpServerCore.Tests
         [Fact]
         public void CanMakeQuit()
         {
-            // arrange
-            var reader = CreateReader("QUIT");
-
             // act
-            var result = Parser.TryMakeQuit(ref reader, out var command, out var errorResponse);
+            var result = TryMake("QUIT", out var command, out _);
 
             // assert
             Assert.True(result);
@@ -53,25 +68,54 @@ namespace Nager.SmtpServerCore.Tests
         [Fact]
         public void CanMakeNoop()
         {
-            // arrange
-            var reader = CreateReader("NOOP");
-
             // act
-            var result = Parser.TryMakeNoop(ref reader, out var command, out var errorResponse);
+            var result = TryMake("NOOP", out var command, out _);
 
             // assert
             Assert.True(result);
             Assert.True(command is NoopCommand);
         }
 
+        [Theory]
+        [InlineData("DATA", typeof(DataCommand))]
+        [InlineData("RSET", typeof(RsetCommand))]
+        [InlineData("STARTTLS", typeof(StartTlsCommand))]
+        [InlineData("quit", typeof(QuitCommand))]
+        [InlineData("Data ", typeof(DataCommand))]
+        [InlineData("RSET\t", typeof(RsetCommand))]
+        [InlineData("NOOP with a text that has no meaning", typeof(NoopCommand))]
+        public void CanMakeCommandWithoutParameter(string input, Type type)
+        {
+            // act
+            var result = TryMake(input, out var command, out var errorResponse);
+
+            // assert
+            Assert.True(result);
+            Assert.IsType(type, command);
+            Assert.Null(errorResponse);
+        }
+
+        [Theory]
+        [InlineData("DATA now")]
+        [InlineData("QUIT 1")]
+        [InlineData("RSET all")]
+        [InlineData("STARTTLS please")]
+        public void CanNotMakeCommandWithoutParameter(string input)
+        {
+            // act
+            var result = TryMake(input, out var command, out var errorResponse);
+
+            // assert
+            Assert.False(result);
+            Assert.Null(command);
+            Assert.Equal(SmtpReplyCode.SyntaxError, errorResponse.ReplyCode);
+        }
+
         [Fact]
         public void CanMakeHelo()
         {
-            // arrange
-            var reader = CreateReader("HELO abc-1-def.mail.com");
-
             // act
-            var result = Parser.TryMakeHelo(ref reader, out var command, out var errorResponse);
+            var result = TryMake("HELO abc-1-def.mail.com", out var command, out _);
 
             // assert
             Assert.True(result);
@@ -85,11 +129,8 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("HELO ////")]
         public void CanNotMakeHelo(string input)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var result = Parser.TryMakeHelo(ref reader, out var command, out var errorResponse);
+            var result = TryMake(input, out var command, out var errorResponse);
 
             // assert
             Assert.False(result);
@@ -104,11 +145,8 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("EHLO [IPv6:ABCD:EF01:2345:6789:ABCD:EF01:2345:6789]", "IPv6:ABCD:EF01:2345:6789:ABCD:EF01:2345:6789")]
         public void CanMakeEhlo(string input, string domainOrAddress)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var result = Parser.TryMakeEhlo(ref reader, out var command, out var errorResponse);
+            var result = TryMake(input, out var command, out _);
 
             // assert
             Assert.True(result);
@@ -119,11 +157,8 @@ namespace Nager.SmtpServerCore.Tests
         [Fact]
         public void CanMakeAuthPlain()
         {
-            // arrange
-            var reader = CreateReader("AUTH PLAIN Y2Fpbi5vc3VsbGl2YW5AZ21haWwuY29t");
-
             // act
-            var result = Parser.TryMakeAuth(ref reader, out var command, out var errorResponse);
+            var result = TryMake("AUTH PLAIN Y2Fpbi5vc3VsbGl2YW5AZ21haWwuY29t", out var command, out _);
 
             // assert
             Assert.True(result);
@@ -135,11 +170,8 @@ namespace Nager.SmtpServerCore.Tests
         [Fact]
         public void CanMakeAuthLogin()
         {
-            // arrange
-            var reader = CreateReader("AUTH LOGIN Y2Fpbi5vc3VsbGl2YW5AZ21haWwuY29t");
-
             // act
-            var result = Parser.TryMakeAuth(ref reader, out var command, out var errorResponse);
+            var result = TryMake("AUTH LOGIN Y2Fpbi5vc3VsbGl2YW5AZ21haWwuY29t", out var command, out _);
 
             // assert
             Assert.True(result);
@@ -149,16 +181,43 @@ namespace Nager.SmtpServerCore.Tests
         }
 
         [Theory]
+        [InlineData("AUTH LOGIN", AuthenticationMethod.Login)]
+        [InlineData("auth plain", AuthenticationMethod.Plain)]
+        [InlineData("AUTH LOGIN ", AuthenticationMethod.Login)]
+        public void CanMakeAuthWithoutResponse(string input, AuthenticationMethod method)
+        {
+            // act
+            var result = TryMake(input, out var command, out _);
+
+            // assert
+            Assert.True(result);
+            Assert.Equal(method, ((AuthCommand)command).Method);
+            Assert.Null(((AuthCommand)command).Parameter);
+        }
+
+        [Theory]
+        [InlineData("AUTH", SmtpReplyCode.SyntaxError)]
+        [InlineData("AUTH CRAM-MD5", SmtpReplyCode.CommandParameterNotImplemented)]
+        [InlineData("AUTH PLAIN !", SmtpReplyCode.SyntaxError)]
+        public void CanNotMakeAuth(string input, SmtpReplyCode replyCode)
+        {
+            // act
+            var result = TryMake(input, out var command, out var errorResponse);
+
+            // assert
+            Assert.False(result);
+            Assert.Null(command);
+            Assert.Equal(replyCode, errorResponse.ReplyCode);
+        }
+
+        [Theory]
         [InlineData("MAIL FROM:<cain.osullivan@gmail.com>", "cain.osullivan", "gmail.com")]
         [InlineData(@"MAIL FROM:<""Abc@def""@example.com>", "Abc@def", "example.com")]
         [InlineData("MAIL FROM:<pelé@example.com> SMTPUTF8", "pelé", "example.com", "SMTPUTF8")]
-        public void CanMakeMail(string input, string user, string host, string extension = null)
+        public void CanMakeMail(string input, string user, string host, string? extension = null)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var result = Parser.TryMakeMail(ref reader, out var command, out var errorResponse);
+            var result = TryMake(input, out var command, out _);
 
             // assert
             Assert.True(result);
@@ -175,11 +234,8 @@ namespace Nager.SmtpServerCore.Tests
         [Fact]
         public void CanMakeMailWithNoAddress()
         {
-            // arrange
-            var reader = CreateReader("MAIL FROM:<>");
-
             // act
-            var result = Parser.TryMakeMail(ref reader, out var command, out var errorResponse);
+            var result = TryMake("MAIL FROM:<>", out var command, out _);
 
             // assert
             Assert.True(result);
@@ -192,29 +248,23 @@ namespace Nager.SmtpServerCore.Tests
         [Fact]
         public void CanMakeMailWithBlankAddress()
         {
-            // arrange
-            var reader = CreateReader("MAIL FROM:<   >");
-
             // act
-            var result = Parser.TryMakeMail(ref reader, out var command, out var errorResponse);
+            var result = TryMake("MAIL FROM:<   >", out var command, out _);
 
             // assert
             Assert.True(result);
             Assert.True(command is MailCommand);
             Assert.NotNull(((MailCommand)command).Address);
-            Assert.Equal(String.Empty, ((MailCommand)command).Address.Host);
-            Assert.Equal(String.Empty, ((MailCommand)command).Address.User);
+            Assert.Equal(string.Empty, ((MailCommand)command).Address.Host);
+            Assert.Equal(string.Empty, ((MailCommand)command).Address.User);
         }
 
         [Theory]
         [InlineData("MAIL FROM:cain")]
         public void CanNotMakeMail(string input)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var result = Parser.TryMakeMail(ref reader, out var command, out var errorResponse);
+            var result = TryMake(input, out _, out var errorResponse);
 
             // assert
             Assert.False(result);
@@ -230,11 +280,8 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("RCPT TO:<example/example@example.com>", "example/example", "example.com")]
         public void CanMakeRcpt(string input, string user, string host)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var result = Parser.TryMakeRcpt(ref reader, out var command, out var errorResponse);
+            var result = TryMake(input, out var command, out _);
 
             // assert
             Assert.True(result);
@@ -249,116 +296,135 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("RCPT TO:<someone@-examplecom>")]
         public void CanNotMakeRcpt(string input)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var result = Parser.TryMakeRcpt(ref reader, out _, out _);
+            var result = TryMake(input, out _, out _);
 
             // assert
             Assert.False(result);
         }
 
+        [Theory]
+        [InlineData("EHLO example.com")]
+        [InlineData("EHLO [IPv6:2001:db8::1]")]
+        [InlineData("MAIL FROM:<@a.example,@b.example:\"quoted \\\" user\"@example.com> SIZE=100 BODY=8BITMIME SMTPUTF8")]
+        [InlineData("RCPT TO:<jörg@exämple.com> NOTIFY=SUCCESS,FAILURE")]
+        [InlineData("AUTH PLAIN dGVzdAB0ZXN0AHRlc3Q=")]
+        [InlineData("RCPT TO:<someone@example..com>")]
+        [InlineData("NOOP")]
+        public void CommandInSeveralBlocks_IsReadLikeACommandInOneBlock(string input)
+        {
+            // arrange
+            var line = Encoding.UTF8.GetBytes(input);
+            var expected = Describe(new ReadOnlySequence<byte>(line));
+
+            // act and assert: two blocks, split at every position
+            for (var position = 1; position < line.Length; position++)
+            {
+                var segments = new ByteArraySegmentList();
+                segments.Append(line.AsSpan(0, position).ToArray());
+                segments.Append(line.AsSpan(position).ToArray());
+
+                Assert.Equal(expected, Describe(segments.Build()));
+            }
+
+            // act and assert: a block for every byte
+            var bytes = new ByteArraySegmentList();
+
+            foreach (var value in line)
+            {
+                bytes.Append(new[] { value });
+            }
+
+            Assert.Equal(expected, Describe(bytes.Build()));
+
+            static string Describe(ReadOnlySequence<byte> buffer)
+            {
+                var result = new SmtpParser(new SmtpCommandFactory()).TryMake(ref buffer, out var command, out var errorResponse);
+
+                return command switch
+                {
+                    EhloCommand ehlo => $"EHLO {ehlo.DomainOrAddress}",
+                    MailCommand mail => $"MAIL {mail.Address.User} {mail.Address.Host} {string.Join(",", mail.Parameters)}",
+                    RcptCommand rcpt => $"RCPT {rcpt.Address.User} {rcpt.Address.Host}",
+                    AuthCommand auth => $"AUTH {auth.Method} {auth.Parameter}",
+                    _ => $"{result} {command?.Name} {errorResponse?.ReplyCode} {errorResponse?.Message}",
+                };
+            }
+        }
+
         [Fact]
         public void CanMakeAtom()
         {
-            // arrange
-            var reader = CreateReader("hello");
-
             // act
-            var made = reader.TryMake(Parser.TryMakeAtom, out var atom);
+            var made = TryRead(SmtpSyntax.TryReadAtom, "hello", out var atom);
 
             // assert
             Assert.True(made);
-            Assert.Equal("hello", StringUtil.Create(atom));
+            Assert.Equal("hello", atom);
         }
 
         [Fact]
         public void CanMakeDotString()
         {
-            // arrange
-            var reader = CreateReader("abc.def.hij");
-
             // act
-            var made = reader.TryMake(Parser.TryMakeDotString, out var dotString);
+            var made = TryRead(SmtpSyntax.TryReadDotString, "abc.def.hij", out var dotString);
 
             // assert
             Assert.True(made);
-            Assert.Equal("abc.def.hij", StringUtil.Create(dotString));
+            Assert.Equal("abc.def.hij", dotString);
         }
 
         [Fact]
         public void CanMakeLocalPart()
         {
-            // arrange
-            var reader = CreateReader("abc");
-
             // act
-            var made = reader.TryMake(Parser.TryMakeLocalPart, out var localPart);
+            var made = TryRead(SmtpSyntax.TryReadLocalPart, "abc", out var localPart);
 
             // assert
             Assert.True(made);
-            Assert.Equal("abc", StringUtil.Create(localPart));
+            Assert.Equal("abc", localPart);
         }
 
-        [Fact]
-        public void CanMakeTextOrNumber()
+        [Theory]
+        [InlineData("abc")]
+        [InlineData("123")]
+        [InlineData("a1-b2")]
+        [InlineData("a-1-b-2")]
+        public void CanMakeSubdomain(string input)
         {
-            // arrange
-            var reader1 = CreateReader("abc");
-            var reader2 = CreateReader("123");
-
             // act
-            var made1 = reader1.TryMake(Parser.TryMakeTextOrNumber, out var textOrNumber1);
-            var made2 = reader2.TryMake(Parser.TryMakeTextOrNumber, out var textOrNumber2);
-
-            // assert
-            Assert.True(made1);
-            Assert.Equal("abc", StringUtil.Create(textOrNumber1));
-            Assert.True(made2);
-            Assert.Equal("123", StringUtil.Create(textOrNumber2));
-        }
-
-        [Fact]
-        public void CanMakeTextOrNumberOrHyphenString()
-        {
-            // arrange
-            var reader = CreateReader("a1-b2");
-
-            // act
-            var made1 = reader.TryMake(Parser.TryMakeTextOrNumberOrHyphenString, out var textOrNumberOrHyphen1);
-
-            // assert
-            Assert.True(made1);
-            Assert.Equal("a1-b2", StringUtil.Create(textOrNumberOrHyphen1));
-        }
-
-        [Fact]
-        public void CanMakeSubdomain()
-        {
-            // arrange
-            var reader = CreateReader("a-1-b-2");
-
-            // act
-            var made = reader.TryMake(Parser.TryMakeSubdomain, out var subdomain);
+            var made = TryRead(SmtpSyntax.TryReadSubdomain, input, out var subdomain);
 
             // assert
             Assert.True(made);
-            Assert.Equal("a-1-b-2", StringUtil.Create(subdomain));
+            Assert.Equal(input, subdomain);
         }
 
         [Fact]
         public void CanMakeDomain()
         {
-            // arrange
-            var reader = CreateReader("123.abc.com");
-
             // act
-            var made = reader.TryMake(Parser.TryMakeDomain, out var domain);
+            var made = TryRead(SmtpSyntax.TryReadDomain, "123.abc.com", out var domain);
 
             // assert
             Assert.True(made);
-            Assert.Equal("123.abc.com", StringUtil.Create(domain));
+            Assert.Equal("123.abc.com", domain);
+        }
+
+        [Theory]
+        [InlineData("abc.")]
+        [InlineData("-abc.com")]
+        [InlineData(".abc")]
+        [InlineData("abc..com")]
+        [InlineData("")]
+        public void CanNotMakeDomain(string input)
+        {
+            // act
+            var made = TryRead(SmtpSyntax.TryReadDomain, input, out var domain);
+
+            // assert: nothing has been read
+            Assert.False(made);
+            Assert.Equal(string.Empty, domain);
         }
 
         [Theory]
@@ -375,13 +441,15 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakeMailbox(string email, string user, string host)
         {
             // arrange
-            var reader = CreateReader(email);
+            var line = Encoding.UTF8.GetBytes(email);
+            var position = 0;
 
             // act
-            var made = reader.TryMake(Parser.TryMakeMailbox, out IMailbox mailbox);
+            var made = SmtpSyntax.TryReadMailbox(line, ref position, out var mailbox);
 
             // assert
             Assert.True(made);
+            Assert.Equal(line.Length, position);
             Assert.Equal(user, mailbox.User);
             Assert.Equal(host, mailbox.Host);
         }
@@ -390,10 +458,11 @@ namespace Nager.SmtpServerCore.Tests
         public void CanMakePlusAddressMailBox()
         {
             // arrange
-            var reader = CreateReader("cain.osullivan+plus@gmail.com");
+            var line = Encoding.UTF8.GetBytes("cain.osullivan+plus@gmail.com");
+            var position = 0;
 
             // act
-            var made = reader.TryMake(Parser.TryMakeMailbox, out IMailbox mailbox);
+            var made = SmtpSyntax.TryReadMailbox(line, ref position, out var mailbox);
 
             // assert
             Assert.True(made);
@@ -404,42 +473,38 @@ namespace Nager.SmtpServerCore.Tests
         [Fact]
         public void CanMakeAtDomain()
         {
-            // arrange
-            var reader = CreateReader("@gmail.com");
-
             // act
-            var made = reader.TryMake(Parser.TryMakeAtDomain, out var atDomain);
+            var made = TryRead(SmtpSyntax.TryReadAtDomain, "@gmail.com", out var atDomain);
 
             // assert
             Assert.True(made);
-            Assert.Equal("@gmail.com", StringUtil.Create(atDomain));
+            Assert.Equal("@gmail.com", atDomain);
         }
 
         [Fact]
         public void CanMakeAtDomainList()
         {
-            // arrange
-            var reader = CreateReader("@gmail.com,@hotmail.com");
-
             // act
-            var made = reader.TryMake(Parser.TryMakeAtDomainList, out var atDomainList);
+            var made = TryRead(SmtpSyntax.TryReadAtDomainList, "@gmail.com,@hotmail.com", out var atDomainList);
 
             // assert
             Assert.True(made);
-            Assert.Equal("@gmail.com,@hotmail.com", StringUtil.Create(atDomainList));
+            Assert.Equal("@gmail.com,@hotmail.com", atDomainList);
         }
 
         [Fact]
         public void CanMakePath()
         {
-            // path
-            var reader = CreateReader("<@gmail.com,@hotmail.com:cain.osullivan@gmail.com>");
+            // arrange
+            var line = Encoding.UTF8.GetBytes("<@gmail.com,@hotmail.com:cain.osullivan@gmail.com>");
+            var position = 0;
 
             // act
-            var made = reader.TryMake(Parser.TryMakePath, out IMailbox mailbox);
+            var made = SmtpSyntax.TryReadPath(line, ref position, out var mailbox);
 
             // assert
             Assert.True(made);
+            Assert.Equal(line.Length, position);
             Assert.Equal("cain.osullivan", mailbox.User);
             Assert.Equal("gmail.com", mailbox.Host);
         }
@@ -447,43 +512,60 @@ namespace Nager.SmtpServerCore.Tests
         [Fact]
         public void CanMakeReversePath()
         {
-            // path
-            var reader = CreateReader("<@gmail.com,@hotmail.com:cain.osullivan@gmail.com>");
+            // arrange
+            var line = Encoding.UTF8.GetBytes("<@gmail.com,@hotmail.com:cain.osullivan@gmail.com>");
+            var position = 0;
 
             // act
-            var made = reader.TryMake(Parser.TryMakePath, out IMailbox mailbox);
+            var made = SmtpSyntax.TryReadReversePath(line, ref position, out var mailbox);
 
             // assert
             Assert.True(made);
+            Assert.Equal(line.Length, position);
             Assert.Equal("cain.osullivan", mailbox.User);
             Assert.Equal("gmail.com", mailbox.Host);
         }
 
         [Fact]
-        public void CanMakeAddressLiteral()
+        public void CanMakeEmptyReversePath()
         {
             // arrange
-            var reader = CreateReader("[ 127.0.0.1 ]");
+            var line = Encoding.UTF8.GetBytes("<>");
+            var position = 0;
 
             // act
-            var made = reader.TryMake(Parser.TryMakeAddressLiteral, out var address);
+            var made = SmtpSyntax.TryReadReversePath(line, ref position, out var mailbox);
 
             // assert
             Assert.True(made);
-            Assert.Equal("[ 127.0.0.1 ]", StringUtil.Create(address));
+            Assert.Equal(line.Length, position);
+            Assert.Same(Mailbox.Empty, mailbox);
+        }
+
+        [Fact]
+        public void CanMakeAddressLiteral()
+        {
+            // act
+            var made = TryRead(SmtpSyntax.TryReadAddressLiteral, "[ 127.0.0.1 ]", out var address);
+
+            // assert
+            Assert.True(made);
+            Assert.Equal("[ 127.0.0.1 ]", address);
         }
 
         [Fact]
         public void CanMakeMailParameters()
         {
             // arrange
-            var reader = CreateReader("SIZE=123 ABC=DEF ABCDE ZZZ=123");
+            var line = Encoding.UTF8.GetBytes("SIZE=123 ABC=DEF ABCDE ZZZ=123");
+            var position = 0;
 
             // act
-            var made = reader.TryMake(Parser.TryMakeMailParameters, out IReadOnlyDictionary<string, string> parameters);
+            var made = SmtpSyntax.TryReadParameters(line, ref position, out IReadOnlyDictionary<string, string> parameters);
 
             // assert
             Assert.True(made);
+            Assert.Equal(line.Length, position);
             Assert.Equal(4, parameters.Count);
             Assert.True(parameters.ContainsKey("SIZE"));
             Assert.Equal("123", parameters["SIZE"]);
@@ -492,6 +574,29 @@ namespace Nager.SmtpServerCore.Tests
             Assert.True(parameters.ContainsKey("ZZZ"));
             Assert.Equal("123", parameters["ZZZ"]);
             Assert.True(parameters.ContainsKey("ABCDE"));
+            Assert.Null(parameters["ABCDE"]);
+        }
+
+        [Theory]
+        [InlineData("SIZE=1 SIZE=2")]
+        [InlineData("SIZE=1 size=2")]
+        [InlineData("SIZE=")]
+        [InlineData("=1")]
+        [InlineData("SIZE=1=2")]
+        [InlineData("-SIZE=1")]
+        public void CanNotMakeMailParameters(string input)
+        {
+            // arrange
+            var line = Encoding.UTF8.GetBytes(input);
+            var position = 0;
+
+            // act
+            var made = SmtpSyntax.TryReadParameters(line, ref position, out var parameters);
+
+            // assert
+            Assert.False(made);
+            Assert.Null(parameters);
+            Assert.Equal(0, position);
         }
 
         [Theory]
@@ -500,15 +605,12 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("Y2Fpbi5vc3VsbGl2YW5AZ21haWwuY29t")]
         public void CanMakeBase64(string input)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var made = reader.TryMake(Parser.TryMakeBase64, out var base64);
+            var made = TryRead(SmtpSyntax.TryReadBase64, input, out var base64);
 
             // assert
             Assert.True(made);
-            Assert.Equal(input, StringUtil.Create(base64));
+            Assert.Equal(input, base64);
         }
 
         [Theory]
@@ -523,28 +625,26 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("AB23")]
         public void CanMake16BitHexNumber(string input)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var result = reader.TryMake(Parser.TryMake16BitHex, out var hexNumber);
+            var result = TryRead(SmtpSyntax.TryReadHex16, input, out var hexNumber);
 
             // assert
             Assert.True(result);
-            Assert.Equal(input, StringUtil.Create(hexNumber));
+            Assert.Equal(input, hexNumber);
         }
 
         [Theory]
         [InlineData("!")]
         [InlineData("G")]
         [InlineData("Z321")]
+        [InlineData("12345")]
+        [InlineData("ABCDE")]
+        [InlineData("1G")]
+        [InlineData("")]
         public void CanNotMake16BitHex(string input)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var result = reader.TryMake(Parser.TryMake16BitHex, out _);
+            var result = TryRead(SmtpSyntax.TryReadHex16, input, out _);
 
             // assert
             Assert.False(result);
@@ -554,15 +654,12 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("127.0.0.1")]
         public void CanMakeIPv4AddressLiteral(string input)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var made = reader.TryMake(Parser.TryMakeIPv4AddressLiteral, out var address);
+            var made = TryRead(SmtpSyntax.TryReadIPv4Address, input, out var address);
 
             // assert
             Assert.True(made);
-            Assert.Equal(input, StringUtil.Create(address));
+            Assert.Equal(input, address);
         }
 
         [Theory]
@@ -572,11 +669,8 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("999.999.999.999")]
         public void CanNotMakeIPv4AddressLiteral(string input)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var made = reader.TryMake(Parser.TryMakeIPv4AddressLiteral, out _);
+            var made = TryRead(SmtpSyntax.TryReadIPv4Address, input, out _);
 
             // assert
             Assert.False(made);
@@ -587,15 +681,12 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("IPv6:::1")]
         public void CanMakeIPv6AddressLiteral(string input)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var result = reader.TryMake(Parser.TryMakeIPv6AddressLiteral, out var address);
+            var result = TryRead(SmtpSyntax.TryReadIPv6AddressLiteral, input, out var address);
 
             // assert
             Assert.True(result);
-            Assert.Equal(input, StringUtil.Create(address));
+            Assert.Equal(input, address);
         }
 
         [Theory]
@@ -610,15 +701,12 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("::FFFF:129.144.52.38")]
         public void CanMakeIPv6Address(string input)
         {
-            // arrange
-            var reader = CreateReader(input);
-
             // act
-            var result = reader.TryMake(Parser.TryMakeIPv6Address, out var address);
+            var result = TryRead(SmtpSyntax.TryReadIPv6Address, input, out var address);
 
             // assert
             Assert.True(result);
-            Assert.Equal(input, StringUtil.Create(address));
+            Assert.Equal(input, address);
         }
 
         [Theory]
@@ -626,11 +714,8 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("ABCD:EF01:ZZZZ:6789:ABCD:EF01:2345:6789")]
         public void CanNotMakeIPv6AddressLiteral(string input)
         {
-            // arrange
-            var reader = CreateReader("IPv6:" + input);
-
             // act
-            var result = reader.TryMake(Parser.TryMakeIPv6AddressLiteral, out _);
+            var result = TryRead(SmtpSyntax.TryReadIPv6AddressLiteral, "IPv6:" + input, out _);
 
             // assert
             Assert.False(result);
