@@ -1,5 +1,4 @@
 ﻿using Nager.SmtpServerCore.Protocol;
-using System;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -79,13 +78,9 @@ namespace Nager.SmtpServerCore.StateMachine
         }
 
         /// <summary>
-        /// Returns an enumerator that iterates through a collection.
+        /// Returns an enumerator that iterates through the states, the collection initializer syntax requires the table to be a collection.
         /// </summary>
-        /// <returns>An <see cref="T:System.Collections.IEnumerator"></see> object that can be used to iterate through the collection.</returns>
-        IEnumerator IEnumerable.GetEnumerator()
-        {
-            // this is just here for the collection initializer syntax to work
-            throw new NotImplementedException();
-        }
+        /// <returns>An enumerator for the states of the table.</returns>
+        IEnumerator IEnumerable.GetEnumerator() => _states.Values.GetEnumerator();
     }
 }

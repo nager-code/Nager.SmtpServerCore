@@ -27,6 +27,7 @@
 
 ### Removed
 
+- `PipelineException` and `PipelineCancelledException`, the library never threw them.
 - The library targets .NET 10 only. The build for .NET Standard 2.1 has been removed, with it the support for .NET 8 and .NET 9, which are out of support since November 2026, and for older runtimes.
 - `SmtpParser` reads the bytes of a command directly, it is several times faster and accepts and rejects the same commands as before. The public members that came with splitting a line into tokens have been removed: the types `TokenReader`, `Token` and `TokenKind`, and the methods of `SmtpParser` for the parts of a command (`TryMakeHelo`, `TryMakeMailbox`, ...). `SmtpParser.TryMake` for a line is unchanged.
 

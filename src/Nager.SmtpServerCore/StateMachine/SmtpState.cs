@@ -41,8 +41,11 @@ namespace Nager.SmtpServerCore.StateMachine
             Transitions.Add(command, new SmtpStateTransition(canAcceptDelegate, transitionDelegate));
         }
 
-        // this is just here for the collection initializer syntax to work
-        IEnumerator IEnumerable.GetEnumerator() => throw new NotImplementedException();
+        /// <summary>
+        /// Returns an enumerator that iterates through the transitions, the collection initializer syntax requires the state to be a collection.
+        /// </summary>
+        /// <returns>An enumerator for the transitions of the state.</returns>
+        IEnumerator IEnumerable.GetEnumerator() => Transitions.GetEnumerator();
 
         internal SmtpStateId StateId { get; }
 
