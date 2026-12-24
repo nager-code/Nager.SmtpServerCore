@@ -64,9 +64,7 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
-            var mailboxFilter = context.ServiceProvider.GetService<IMailboxFilterFactory, IMailboxFilter>(context, MailboxFilter.Default);
-
-            using var container = new DisposableContainer<IMailboxFilter>(mailboxFilter);
+            using var container = context.ServiceProvider.GetService<IMailboxFilterFactory, IMailboxFilter>(context, MailboxFilter.Default);
 
             switch (await container.Instance.CanAcceptFromAsync(context, Address, (int)Math.Min(size, int.MaxValue), cancellationToken).ConfigureAwait(false))
             {

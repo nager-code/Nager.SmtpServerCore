@@ -45,7 +45,7 @@ namespace Nager.SmtpServerCore.Protocol
         {
             context.Authentication = AuthenticationContext.Unauthenticated;
 
-            if (context.ServiceProvider.GetService(typeof(IUserAuthenticatorFactory)) == null)
+            if (context.ServiceProvider.HasService<IUserAuthenticatorFactory, IUserAuthenticator>() == false)
             {
                 await context.Pipe.Output.WriteReplyAsync(SmtpResponse.CommandNotImplemented, cancellationToken).ConfigureAwait(false);
                 return false;
@@ -70,9 +70,7 @@ namespace Nager.SmtpServerCore.Protocol
                     break;
             }
 
-            var userAuthenticator = context.ServiceProvider.GetService<IUserAuthenticatorFactory, IUserAuthenticator>(context, UserAuthenticator.Default);
-
-            using (var container = new DisposableContainer<IUserAuthenticator>(userAuthenticator))
+            using (var container = context.ServiceProvider.GetService<IUserAuthenticatorFactory, IUserAuthenticator>(context, UserAuthenticator.Default))
             {
                 if (await container.Instance.AuthenticateAsync(context, _user, _password, cancellationToken).ConfigureAwait(false) == false)
                 {

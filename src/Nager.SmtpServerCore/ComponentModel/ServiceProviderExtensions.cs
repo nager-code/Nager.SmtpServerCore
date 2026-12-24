@@ -14,7 +14,27 @@ namespace Nager.SmtpServerCore.ComponentModel
             return serviceProvider.GetService(typeof(TService)) as TService ?? @default;
         }
 
-        internal static TService GetService<TServiceFactory, TService>(this IServiceProvider serviceProvider, ISessionContext sessionContext, TService @default)
+        /// <summary>
+        /// Returns a value indicating whether the service can be resolved, either through its factory or directly.
+        /// </summary>
+        internal static bool HasService<TServiceFactory, TService>(this IServiceProvider serviceProvider)
+            where TService : class
+            where TServiceFactory : ISessionContextInstanceFactory<TService>
+        {
+            if (serviceProvider == null)
+            {
+                throw new ArgumentNullException(nameof(serviceProvider));
+            }
+
+            return serviceProvider.GetService(typeof(TServiceFactory)) != null || serviceProvider.GetService(typeof(TService)) != null;
+        }
+
+        /// <summary>
+        /// Resolves the service to use for the session.
+        /// An instance that the factory creates for the session is disposed together with the returned container.
+        /// An instance that is registered in the service provider itself is owned by the provider (it can be a singleton) and is never disposed here.
+        /// </summary>
+        internal static DisposableContainer<TService> GetService<TServiceFactory, TService>(this IServiceProvider serviceProvider, ISessionContext sessionContext, TService @default)
             where TService : class
             where TServiceFactory : ISessionContextInstanceFactory<TService>
         {
@@ -25,10 +45,10 @@ namespace Nager.SmtpServerCore.ComponentModel
 
             if (serviceProvider.GetService(typeof(TServiceFactory)) is TServiceFactory sessionFactory)
             {
-                return sessionFactory.CreateInstance(sessionContext);
+                return new DisposableContainer<TService>(sessionFactory.CreateInstance(sessionContext), disposeInstance: true);
             }
 
-            return serviceProvider.GetServiceOrDefault(@default);
+            return new DisposableContainer<TService>(serviceProvider.GetServiceOrDefault(@default), disposeInstance: false);
         }
     }
 }

@@ -36,9 +36,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// if the current state is to be maintained.</returns>
         internal override async Task<bool> ExecuteAsync(SmtpSessionContext context, CancellationToken cancellationToken)
         {
-            var mailboxFilter = context.ServiceProvider.GetService<IMailboxFilterFactory, IMailboxFilter>(context, MailboxFilter.Default);
-
-            using var container = new DisposableContainer<IMailboxFilter>(mailboxFilter);
+            using var container = context.ServiceProvider.GetService<IMailboxFilterFactory, IMailboxFilter>(context, MailboxFilter.Default);
 
             if (context.Transaction.To.Count >= context.ServerOptions.MaxRcptToCount)
             {

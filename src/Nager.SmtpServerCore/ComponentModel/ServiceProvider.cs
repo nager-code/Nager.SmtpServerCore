@@ -18,9 +18,12 @@ namespace Nager.SmtpServerCore.ComponentModel
 
         IEndpointListenerFactory _endpointListenerFactory;
         IUserAuthenticatorFactory _userAuthenticatorFactory;
+        IUserAuthenticator _userAuthenticator;
         ISmtpCommandFactory _smtpCommandFactory;
         IMailboxFilterFactory _mailboxFilterFactory;
+        IMailboxFilter _mailboxFilter;
         IMessageStoreFactory _messageStoreFactory;
+        IMessageStore _messageStore;
 
         /// <summary>
         /// Service Provider
@@ -55,6 +58,7 @@ namespace Nager.SmtpServerCore.ComponentModel
         public void Add(IUserAuthenticatorFactory userAuthenticatorFactory)
         {
             _userAuthenticatorFactory = userAuthenticatorFactory;
+            _userAuthenticator = null;
         }
 
         /// <summary>
@@ -63,7 +67,8 @@ namespace Nager.SmtpServerCore.ComponentModel
         /// <param name="userAuthenticator">The user authenticator.</param>
         public void Add(IUserAuthenticator userAuthenticator)
         {
-            _userAuthenticatorFactory = new DelegatingUserAuthenticatorFactory(context => userAuthenticator);
+            _userAuthenticator = userAuthenticator;
+            _userAuthenticatorFactory = null;
         }
 
         /// <summary>
@@ -82,6 +87,7 @@ namespace Nager.SmtpServerCore.ComponentModel
         public void Add(IMailboxFilterFactory mailboxFilterFactory)
         {
             _mailboxFilterFactory = mailboxFilterFactory;
+            _mailboxFilter = null;
         }
 
         /// <summary>
@@ -90,7 +96,8 @@ namespace Nager.SmtpServerCore.ComponentModel
         /// <param name="mailboxFilter">The mailbox filter.</param>
         public void Add(IMailboxFilter mailboxFilter)
         {
-            _mailboxFilterFactory = new DelegatingMailboxFilterFactory(context => mailboxFilter);
+            _mailboxFilter = mailboxFilter;
+            _mailboxFilterFactory = null;
         }
 
         /// <summary>
@@ -100,6 +107,7 @@ namespace Nager.SmtpServerCore.ComponentModel
         public void Add(IMessageStoreFactory messageStoreFactory)
         {
             _messageStoreFactory = messageStoreFactory;
+            _messageStore = null;
         }
 
         /// <summary>
@@ -108,7 +116,8 @@ namespace Nager.SmtpServerCore.ComponentModel
         /// <param name="messageStore">The message store.</param>
         public void Add(IMessageStore messageStore)
         {
-            _messageStoreFactory = new DelegatingMessageStoreFactory(context => messageStore);
+            _messageStore = messageStore;
+            _messageStoreFactory = null;
         }
 
         /// <summary>
@@ -128,6 +137,11 @@ namespace Nager.SmtpServerCore.ComponentModel
                 return _userAuthenticatorFactory;
             }
 
+            if (serviceType == typeof(IUserAuthenticator))
+            {
+                return _userAuthenticator;
+            }
+
             if (serviceType == typeof(ISmtpCommandFactory))
             {
                 return _smtpCommandFactory;
@@ -138,9 +152,19 @@ namespace Nager.SmtpServerCore.ComponentModel
                 return _mailboxFilterFactory;
             }
 
+            if (serviceType == typeof(IMailboxFilter))
+            {
+                return _mailboxFilter;
+            }
+
             if (serviceType == typeof(IMessageStoreFactory))
             {
                 return _messageStoreFactory;
+            }
+
+            if (serviceType == typeof(IMessageStore))
+            {
+                return _messageStore;
             }
 
             return null;

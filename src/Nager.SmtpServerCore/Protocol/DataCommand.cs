@@ -39,11 +39,9 @@ namespace Nager.SmtpServerCore.Protocol
 
             await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.StartMailInput, "end with <CRLF>.<CRLF>"), cancellationToken).ConfigureAwait(false);
 
-            var messageStore = context.ServiceProvider.GetService<IMessageStoreFactory, IMessageStore>(context, MessageStore.Default);
-
             try
             {
-                using var container = new DisposableContainer<IMessageStore>(messageStore);
+                using var container = context.ServiceProvider.GetService<IMessageStoreFactory, IMessageStore>(context, MessageStore.Default);
 
                 SmtpResponse response = null;
 
