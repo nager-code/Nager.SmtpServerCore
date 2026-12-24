@@ -243,7 +243,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             if (reader.TryMake(TryMakeReversePath, out IMailbox mailbox) == false)
             {
-                errorResponse = new SmtpResponse(SmtpReplyCode.SyntaxError);
+                errorResponse = new SmtpResponse(SmtpReplyCode.SyntaxError, "the address of the sender is not valid");
                 return false;
             }
 
@@ -1620,7 +1620,7 @@ namespace Nager.SmtpServerCore.Protocol
                     return false;
                 }
 
-                dictionary.Add(name, StringUtil.Create(value));
+                dictionary.Add(name, StringUtil.Create(value, Encoding.UTF8));
 
                 reader.Skip(TokenKind.Space);
             }
@@ -1688,7 +1688,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// </summary>
         /// <param name="reader">The reader to perform the operation on.</param>
         /// <returns>true if the esmtp-value can be made, false if not.</returns>
-        /// <remarks><![CDATA[1*(%d33-60 / %d62-127)]]></remarks>
+        /// <remarks><![CDATA[1*(%d33-60 / %d62-127 / UTF8-non-ascii)]]></remarks>
         public bool TryMakeEsmtpValue(ref TokenReader reader)
         {
             var token = reader.Take();
@@ -1713,7 +1713,8 @@ namespace Nager.SmtpServerCore.Protocol
 
                 for (var i = 0; i < span.Length; i++)
                 {
-                    if ((span[i] < 33 || span[i] > 60) && (span[i] < 62 || span[i] > 127))
+                    // the characters outside of ASCII are allowed in the value of an internationalized message (RFC 6531 section 3.3)
+                    if (span[i] < 33 || span[i] == 61)
                     {
                         return false;
                     }

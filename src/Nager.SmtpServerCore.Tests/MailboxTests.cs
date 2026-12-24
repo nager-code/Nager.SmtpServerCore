@@ -63,6 +63,7 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("John Doe", "\"John Doe\"@example.com")]
         [InlineData("a\"b\\c", "\"a\\\"b\\\\c\"@example.com")]
         [InlineData(".user", "\".user\"@example.com")]
+        [InlineData("", "\"\"@example.com")]
         public void AsAddress_QuotesTheUserOnlyWhenRequired(string user, string address)
         {
             Assert.Equal(address, new Mailbox(user, "example.com").AsAddress());
@@ -73,6 +74,8 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData("victim@evil.test")]
         [InlineData("John Doe")]
         [InlineData("a\"b\\c")]
+        [InlineData("")]
+        [InlineData("ends with a backslash\\")]
         public void AsAddress_CanBeConvertedBackToTheSameMailbox(string user)
         {
             var mailbox = new Mailbox(new Mailbox(user, "example.com").AsAddress());
@@ -102,6 +105,23 @@ namespace Nager.SmtpServerCore.Tests
 
             Assert.Equal(user, mailbox.User);
             Assert.Equal(host, mailbox.Host);
+        }
+
+        [Fact]
+        public void EmptyUser_IsReadAndWrittenTheSameWay()
+        {
+            var received = ParseRecipient("\"\"@example.com");
+
+            // the address was returned as @example.com, which is not a valid address
+            Assert.Equal(string.Empty, received.User);
+            Assert.Equal("\"\"@example.com", received.AsAddress());
+        }
+
+        [Fact]
+        public void EmptyMailbox_HasNoAddress()
+        {
+            // the sender of a bounce message: MAIL FROM:<>
+            Assert.Null(Mailbox.Empty.AsAddress());
         }
     }
 }

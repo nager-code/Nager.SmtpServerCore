@@ -26,6 +26,7 @@
 - A command that crossed the boundary of two receive buffers could close the session without a reply (`NotImplementedException`, `IndexOutOfRangeException`), with pipelining after a few hundred commands.
 - Lower case commands were not recognized when the culture of the thread was Turkish.
 - A SIZE larger than 2 GB bypassed the size check of MAIL.
+- A MAIL parameter with characters outside of ASCII in its value (SMTPUTF8) made the server ignore all parameters of the command, including SIZE.
 - `NOOP` with a text was rejected.
 - A message without content (`.` directly after DATA) was not recognized, the server waited for more data.
 - The end of a message was not found when it was spread over three receive buffers, or when it crossed the boundary of two receive buffers and did not arrive at once. The server waited for more data and the client for the reply.

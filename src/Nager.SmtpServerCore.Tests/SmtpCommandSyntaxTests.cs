@@ -180,5 +180,31 @@ namespace Nager.SmtpServerCore.Tests
                 typeof(ISmtpCommandFactory).GetMethods(),
                 method => Assert.True(typeof(SmtpCommandFactory).GetMethod(method.Name)!.IsVirtual && typeof(SmtpCommandFactory).GetMethod(method.Name)!.IsFinal == false, $"{method.Name} is not virtual"));
         }
+
+        [Fact]
+        public void MailParameter_CanHaveAnInternationalizedValue()
+        {
+            // SMTPUTF8 is offered, it allows characters outside of ASCII in the value of a parameter (RFC 6531 section 3.3)
+            Assert.True(TryMake("MAIL FROM:<jörg@example.com> SMTPUTF8 ENVID=grüße SIZE=100", out var command, out var errorResponse), errorResponse?.Message);
+
+            var mail = Assert.IsType<MailCommand>(command);
+            Assert.Equal("grüße", mail.Parameters["ENVID"]);
+            Assert.Equal("100", mail.Parameters["SIZE"]);
+            Assert.True(mail.Parameters.ContainsKey("SMTPUTF8"));
+        }
+
+        [Theory]
+        [InlineData("MAIL FROM:<from@example.com")]
+        [InlineData("MAIL FROM:from@")]
+        [InlineData("RCPT TO:<to@example.com")]
+        [InlineData("RCPT TO:<>")]
+        public void InvalidAddress_IsRejectedWithAText(string line)
+        {
+            var successful = TryMake(line, out _, out var errorResponse);
+
+            Assert.False(successful);
+            Assert.Equal(SmtpReplyCode.SyntaxError, errorResponse.ReplyCode);
+            Assert.False(string.IsNullOrWhiteSpace(errorResponse.Message), "the reply does not say what is wrong");
+        }
     }
 }

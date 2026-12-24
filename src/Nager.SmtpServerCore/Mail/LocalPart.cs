@@ -43,7 +43,13 @@ namespace Nager.SmtpServerCore.Mail
         /// <returns>The local-part to use in an address.</returns>
         internal static string Quote(string value)
         {
-            if (string.IsNullOrEmpty(value) || IsDotString(value))
+            if (string.IsNullOrEmpty(value))
+            {
+                // without the quotes there would be nothing in front of the @
+                return "\"\"";
+            }
+
+            if (IsDotString(value))
             {
                 return value;
             }
