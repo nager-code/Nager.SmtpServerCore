@@ -64,7 +64,12 @@ namespace Nager.SmtpServerCore
             {
                 try
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        // The session has been cancelled between two commands. It ends like a session that is cancelled a moment
+                        // later, while it waits for the next command: the application is told about the farewell in both cases.
+                        throw new SmtpResponseException(SessionCancelled, true);
+                    }
 
                     var command = await ReadCommandAsync(context, cancellationToken).ConfigureAwait(false);
 

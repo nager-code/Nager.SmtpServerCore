@@ -65,6 +65,10 @@ namespace Nager.SmtpServerCore.Tests
             await using var server = TestServer.Start(services: services => services.Add(metrics));
 
             using var client = await server.ConnectAndReadGreetingAsync();
+
+            // the session has sent its greeting for certain once it has answered a command
+            Assert.Equal("250 Ok", await client.CommandAsync("NOOP"));
+
             await server.Server.StopAsync(new System.Threading.CancellationToken(true));
 
             Assert.Equal("cancelled", Assert.Single(metrics.Of("smtp.server.session.duration")).Tags["outcome"]);

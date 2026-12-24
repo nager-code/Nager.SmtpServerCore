@@ -1,4 +1,5 @@
 ﻿using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Storage;
 using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
@@ -235,6 +236,30 @@ namespace Nager.SmtpServerCore.Tests
 
             Assert.StartsWith("250 ", await client.CommandAsync("NOOP"));
             Assert.StartsWith("221 ", await client.CommandAsync("QUIT"));
+        }
+
+        [Fact]
+        public async Task SessionCancelledBetweenTwoCommands_IsReportedLikeOneThatWaitsForACommand()
+        {
+            await using var server = TestServer.Start();
+
+            Task? stop = null;
+
+            // the server is stopped after the command has been executed and before the session waits for the next one
+            server.Server.SessionCreated += (_, args) => args.Context.CommandExecuted += (_, _) => stop ??= server.Server.StopAsync(new CancellationToken(true));
+
+            using var client = await server.ConnectAndReadGreetingAsync();
+
+            Assert.Equal("250 Ok", await client.CommandAsync("NOOP"));
+            Assert.Equal(SessionCancelled, await client.ReadReplyAsync());
+            Assert.Null(await client.ReadReplyAsync());
+
+            await stop!.WaitAsync(Cancellation);
+
+            // Whether the cancellation meets a session between two commands or a moment later, while it waits, is a matter of
+            // microseconds. The application was only told about the farewell in the second case.
+            Assert.Equal(SmtpReplyCode.ServiceUnavailable, Assert.Single(server.ResponseExceptions).Response.ReplyCode);
+            Assert.True(server.Faults.IsEmpty, server.DescribeFaults());
         }
     }
 }

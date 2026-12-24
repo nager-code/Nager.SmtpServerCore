@@ -59,6 +59,7 @@
 
 ### Fixed
 
+- A session that was cancelled between two commands got its farewell, but the application was not told: `ISessionContext.ResponseException` was only raised when the cancellation met the session a moment later, while it waited for the next command. Which of the two happened was a matter of microseconds.
 - An endpoint that was built without `Port` or `Endpoint` let `StartAsync` fail with a `NullReferenceException`, it is reported as an `InvalidOperationException` that names the reason.
 - `RCPT TO:<Postmaster>` was rejected, RFC 5321 requires a server to accept the postmaster without a domain. The recipient is passed on with the user as written and an empty host, `AsAddress` returns it without an `@` and `new Mailbox(address)` accepts an address without an `@`.
 - Quoted addresses were unescaped as a regular expression: a client could put line breaks into the user of an address, and an invalid escape closed the session.
