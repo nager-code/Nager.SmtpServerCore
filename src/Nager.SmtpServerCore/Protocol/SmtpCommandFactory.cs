@@ -63,7 +63,7 @@ namespace Nager.SmtpServerCore.Protocol
         }
 
         /// <inheritdoc />
-        public SmtpCommand CreateAuth(AuthenticationMethod method, string parameter)
+        public virtual SmtpCommand CreateAuth(AuthenticationMethod method, string parameter)
         {
             return new AuthCommand(method, parameter);
         }

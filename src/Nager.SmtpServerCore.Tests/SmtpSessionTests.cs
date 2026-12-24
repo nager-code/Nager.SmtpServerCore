@@ -65,5 +65,21 @@ namespace Nager.SmtpServerCore.Tests
             Assert.All(replies, reply => Assert.StartsWith("501 ", reply));
             Assert.EndsWith("0 retry(ies) remaining.", replies.Last());
         }
+
+        [Fact]
+        public async Task DefaultGreeting_DoesNotDiscloseTheVersionOfTheLibrary()
+        {
+            var client = new MockClientStream("QUIT\r\n");
+            var options = new SmtpServerOptionsBuilder().ServerName("mail.example.com").Build();
+            var context = new SmtpSessionContext(new ServiceProvider(), options, new EndpointDefinitionBuilder().Build())
+            {
+                Pipe = new SecurableDuplexPipe(client, () => { })
+            };
+
+            await new SmtpSession(context).RunAsync(TestContext.Current.CancellationToken).WaitAsync(Timeout, TestContext.Current.CancellationToken);
+
+            // the version tells an attacker which known weaknesses to try
+            Assert.StartsWith("220 mail.example.com ESMTP ready\r\n", client.ServerOutput);
+        }
     }
 }

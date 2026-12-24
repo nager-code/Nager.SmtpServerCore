@@ -171,5 +171,14 @@ namespace Nager.SmtpServerCore.Tests
                 Assert.True(reply == "250 Ok", $"reply {i + 1} of {repetitions * 2} is '{reply}', {server.DescribeFaults()}");
             }
         }
+
+        [Fact]
+        public void EveryCommandOfTheCommandFactory_CanBeReplaced()
+        {
+            // CreateAuth was the only method that could not be overridden
+            Assert.All(
+                typeof(ISmtpCommandFactory).GetMethods(),
+                method => Assert.True(typeof(SmtpCommandFactory).GetMethod(method.Name)!.IsVirtual && typeof(SmtpCommandFactory).GetMethod(method.Name)!.IsFinal == false, $"{method.Name} is not virtual"));
+        }
     }
 }

@@ -1,16 +1,17 @@
 ﻿using System;
+using System.Buffers;
 using System.IO;
 using System.IO.Pipelines;
 using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Nager.SmtpServerCore;
 using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Net;
-using Nager.SmtpServerCore.Text;
 
 namespace SampleApp.Examples
 {
@@ -134,7 +135,7 @@ namespace SampleApp.Examples
             {
                 var readResult = await _delegate.ReadAsync(cancellationToken);
 
-                Console.WriteLine(">>> {0}", StringUtil.Create(readResult.Buffer));
+                Console.WriteLine(">>> {0}", Encoding.ASCII.GetString(readResult.Buffer.ToArray()));
 
                 return readResult;
             }

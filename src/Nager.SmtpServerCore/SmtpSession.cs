@@ -6,7 +6,6 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.IO.Pipelines;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -15,7 +14,6 @@ namespace Nager.SmtpServerCore
     internal sealed class SmtpSession
     {
         const string BufferKey = "SmtpSession:Buffer";
-        static readonly Version AssemblyVersion = typeof(SmtpSession).GetTypeInfo().Assembly.GetName().Version;
         static readonly TimeSpan FarewellTimeout = TimeSpan.FromSeconds(1);
 
         readonly SmtpStateMachine _stateMachine;
@@ -211,8 +209,8 @@ namespace Nager.SmtpServerCore
         {
             if (_context.ServerOptions.CustomSmtpGreeting is null)
             {
-                var serverVersion = AssemblyVersion;
-                _context.Pipe.Output.WriteLine($"220 {_context.ServerOptions.ServerName} v{serverVersion} ESMTP ready");
+                // the version of the library is not part of the greeting, it tells an attacker which known weaknesses to try
+                _context.Pipe.Output.WriteLine($"220 {_context.ServerOptions.ServerName} ESMTP ready");
             }
             else
             {

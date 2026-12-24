@@ -2,4 +2,3 @@
 
 [assembly: InternalsVisibleTo("Nager.SmtpServerCore.Tests")]
 [assembly: InternalsVisibleTo("Nager.SmtpServerCore.Benchmarks")]
-[assembly: InternalsVisibleTo("SampleApp")]
