@@ -100,54 +100,6 @@ namespace Nager.SmtpServerCore.IO
 
             return value.IsEmpty;
         }
-
-        /// <summary>
-        /// Returns a value indicating whether the buffer contains a CR that is not followed by a LF, or a LF that is not preceded by a CR.
-        /// </summary>
-        /// <param name="buffer">The buffer to search.</param>
-        /// <returns>true if the buffer contains a bare CR or LF, false if every CR and LF is part of a CRLF.</returns>
-        internal static bool ContainsBareNewline(this ReadOnlySequence<byte> buffer)
-        {
-            // a CRLF can be split between two segments
-            var carriageReturn = false;
-
-            foreach (var memory in buffer)
-            {
-                var span = memory.Span;
-
-                while (span.IsEmpty == false)
-                {
-                    if (carriageReturn)
-                    {
-                        if (span[0] != 10)
-                        {
-                            return true;
-                        }
-
-                        carriageReturn = false;
-                        span = span.Slice(1);
-
-                        continue;
-                    }
-
-                    var index = span.IndexOfAny((byte)13, (byte)10);
-
-                    if (index < 0)
-                    {
-                        break;
-                    }
-
-                    if (span[index] == 10)
-                    {
-                        return true;
-                    }
-
-                    carriageReturn = true;
-                    span = span.Slice(index + 1);
-                }
-            }
-
-            return carriageReturn;
-        }
     }
 }
+

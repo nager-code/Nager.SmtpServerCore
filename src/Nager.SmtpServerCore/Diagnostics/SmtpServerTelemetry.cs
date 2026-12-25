@@ -166,17 +166,40 @@ namespace Nager.SmtpServerCore.Diagnostics
         /// <summary>
         /// Starts the activity of a message that is passed to the message store, what the store does is a part of it.
         /// </summary>
-        internal static Activity? MessageStarted(SmtpSessionContext context, long size)
+        internal static Activity? MessageStarted(SmtpSessionContext context)
         {
             var activity = ActivitySource.StartActivity("SMTP DATA", ActivityKind.Server);
             if (activity is { IsAllDataRequested: true })
             {
                 activity.SetTag("smtp.session.id", context.SessionId.ToString());
-                activity.SetTag("smtp.message.size", size);
                 activity.SetTag("smtp.message.recipients", context.Transaction.To.Count);
             }
 
             return activity;
+        }
+
+        /// <summary>
+        /// The message has not been received completely or is not accepted as it is, the store has not been asked to keep it.
+        /// </summary>
+        internal static void MessageNotReceived(Activity? activity, long size, Exception exception)
+        {
+            if (activity == null)
+            {
+                return;
+            }
+
+            activity.SetTag("smtp.message.size", size);
+
+            if (exception is SmtpResponseException responseException)
+            {
+                activity.SetTag("smtp.response.status_code", (int)responseException.Response.ReplyCode);
+                activity.SetStatus(ActivityStatusCode.Error, responseException.Response.Message);
+            }
+            else
+            {
+                activity.SetStatus(ActivityStatusCode.Error, exception.Message);
+                activity.SetTag("error.type", exception.GetType().FullName);
+            }
         }
 
         internal void MessageEnded(SmtpSessionContext context, Activity? activity, long size, SmtpResponse response, Exception? exception)
@@ -188,6 +211,7 @@ namespace Nager.SmtpServerCore.Diagnostics
 
             if (activity != null)
             {
+                activity.SetTag("smtp.message.size", size);
                 activity.SetTag("smtp.response.status_code", replyCode);
 
                 if (exception != null)

@@ -1,4 +1,5 @@
-﻿using System.Buffers;
+﻿using System;
+using System.Buffers;
 
 namespace Nager.SmtpServerCore.IO
 {
@@ -20,15 +21,20 @@ namespace Nager.SmtpServerCore.IO
 
             while (sequence.TryGet(ref position, out var memory))
             {
-                if (Start == null || End == null)
-                {
-                    Start = new ByteArraySegment(memory);
-                    End = Start;
-                }
-                else
-                {
-                    End = End.Append(memory);
-                }
+                Append(memory);
+            }
+        }
+
+        internal void Append(ReadOnlyMemory<byte> memory)
+        {
+            if (Start == null || End == null)
+            {
+                Start = new ByteArraySegment(memory);
+                End = Start;
+            }
+            else
+            {
+                End = End.Append(memory);
             }
         }
 

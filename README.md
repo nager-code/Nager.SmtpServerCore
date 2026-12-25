@@ -107,6 +107,42 @@ services.AddSmtpServer(options => options.ServerName("localhost").Port(25, 587))
 Every session gets a scope of its own: a service that is registered as scoped is created once for a session, when the session needs it for the first time, and is disposed when the session ends.
 The server does not start when no `IMessageStore` is registered.
 
+A message store reads the message while the client sends it, the server does not keep a message in memory:
+
+```cs
+public sealed class FileMessageStore : IMessageStore
+{
+    public async Task<SmtpResponse> SaveAsync(ISessionContext context, IMessageTransaction transaction, Stream message, CancellationToken cancellationToken)
+    {
+        var path = Path.Combine("mail", $"{Guid.NewGuid():N}.eml");
+
+        try
+        {
+            await using var file = File.Create(path);
+
+            // ends when the client has ended the message
+            await message.CopyToAsync(file, cancellationToken);
+        }
+        catch
+        {
+            // The message is not complete or not accepted: the connection ended, the message is larger
+            // than allowed or a line of it does not end with CRLF. Nothing of it is kept.
+            File.Delete(path);
+
+            throw;
+        }
+
+        return SmtpResponse.Ok;
+    }
+}
+```
+
+The stream ends when the message is complete. Reading fails for a message that is not, let that exception pass.
+The client gets the reply of the store when it has sent the complete message. A store that answers earlier, e.g. because it does not want
+the message at all, leaves the rest to the server.
+
+A store that derives from `MessageStore` gets the complete message in memory instead:
+
 ```cs
 public class SampleMessageStore : MessageStore
 {
@@ -277,7 +313,7 @@ builder.Services.AddOpenTelemetry()
 | `smtp.server.authentications` | Counter | `outcome` (`success`, `failure`, `error`), `smtp.auth.mechanism` |
 | `smtp.server.command.errors` | Counter | `smtp.response.status_code` |
 
-A session is an activity (`SMTP session`), a message that is passed to the message store is a child of it (`SMTP DATA`).
+A session is an activity (`SMTP session`), a message is a child of it (`SMTP DATA`): it starts when the client starts to send the message and ends with the reply of the message store.
 What the message store does, e.g. a call of a database, belongs to the activity of the message.
 
 The log category is `Nager.SmtpServerCore.SmtpServer`. A failure of the message store, the mailbox filter or the user authenticator is logged
@@ -287,7 +323,7 @@ A password is never logged.
 ## 🔒 Security defaults
 
 - **TLS**: an endpoint that is marked as secure needs a certificate, building it without one throws. TLS 1.2 and TLS 1.3 are enabled, use `SupportedSslProtocols` to change that.
-- **Authentication**: AUTH is only offered once a user authenticator has been added, and only on a secure connection unless `AllowUnsecureAuthentication` is set. `UserAuthenticator.Default` accepts every password and is meant for tests.
-- **Message size**: a message may have 25 MB, see `MaxMessageSize`.
+- **Authentication**: AUTH is only offered once a user authenticator has been added (or a mechanism that does not need one), and only on a secure connection unless `AllowUnsecureAuthentication` is set. `UserAuthenticator.Default` accepts every password and is meant for tests.
+- **Message size**: a message may have 25 MB, see `MaxMessageSize`. The server does not keep a message in memory, a store that derives from `MessageStore` does.
 - **Line endings**: a message that contains a CR or LF outside of a CRLF is rejected, because such a message can hide a second message (SMTP smuggling). `AllowBareNewlines` turns the check off.
 - **Limits**: `MaxConcurrentSessions` (100), `MaxRcptToCount` (10), `MaxAuthenticationAttempts` (3), `MaxRetryCount` (5), `CommandWaitTimeout` (5 minutes) and the `SessionTimeout` of an endpoint (2 minutes) limit what a single client can use.

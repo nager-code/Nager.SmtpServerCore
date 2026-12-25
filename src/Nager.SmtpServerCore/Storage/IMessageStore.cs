@@ -1,5 +1,5 @@
 ﻿using Nager.SmtpServerCore.Protocol;
-using System.Buffers;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -8,6 +8,10 @@ namespace Nager.SmtpServerCore.Storage
     /// <summary>
     /// Message Store Interface
     /// </summary>
+    /// <remarks>
+    /// The store reads the message while the client sends it, the server does not keep a message in memory. A store that wants the
+    /// complete message in memory derives from <see cref="MessageStore"/>.
+    /// </remarks>
     public interface IMessageStore
     {
         /// <summary>
@@ -15,9 +19,17 @@ namespace Nager.SmtpServerCore.Storage
         /// </summary>
         /// <param name="context">The session level context.</param>
         /// <param name="transaction">The SMTP message transaction to store.</param>
-        /// <param name="buffer">The buffer that contains the message content.</param>
+        /// <param name="message">The content of the message as the client sends it, without the line break that precedes the terminating dot.
+        /// The stream ends when the client has ended the message. Reading fails when the message is not accepted (it is larger than
+        /// allowed, or a line of it does not end with CRLF) and when the connection ends before the message does: let that exception
+        /// pass and store nothing. The stream can only be read during the call, asynchronously if possible.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The response code to return that indicates the result of the message being saved.</returns>
-        Task<SmtpResponse> SaveAsync(ISessionContext context, IMessageTransaction transaction, ReadOnlySequence<byte> buffer, CancellationToken cancellationToken);
+        /// <remarks>
+        /// The client gets the response when it has sent the complete message. A store that answers before it has read the message to
+        /// its end answers for a message that it has not seen completely: the server reads the rest, and if that is not accepted the
+        /// client is told so instead.
+        /// </remarks>
+        Task<SmtpResponse> SaveAsync(ISessionContext context, IMessageTransaction transaction, Stream message, CancellationToken cancellationToken);
     }
 }

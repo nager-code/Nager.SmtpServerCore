@@ -1,6 +1,7 @@
 ﻿using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Text;
+using Nager.SmtpServerCore.Tests.Helpers;
 using System;
 using System.Buffers;
 using System.IO;

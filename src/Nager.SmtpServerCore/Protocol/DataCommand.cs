@@ -3,8 +3,8 @@ using Nager.SmtpServerCore.Diagnostics;
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Storage;
 using System;
-using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -32,8 +32,6 @@ namespace Nager.SmtpServerCore.Protocol
             TransitionsAlways = true,
         };
 
-        static readonly SmtpResponse BareNewlineNotAllowed = new SmtpResponse(SmtpReplyCode.TransactionFailed, "a line of the message must end with CRLF, a bare CR or LF is not allowed");
-
         /// <summary>
         /// Constructor.
         /// </summary>
@@ -58,91 +56,84 @@ namespace Nager.SmtpServerCore.Protocol
 
             await session.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.StartMailInput, "end with <CRLF>.<CRLF>"), cancellationToken).ConfigureAwait(false);
 
+            // what the store does, e.g. a call of a database, is a part of this activity
+            using var activity = SmtpServerTelemetry.MessageStarted(session);
+
+            var message = new MessageStream(session.Pipe.Input, session.ServerOptions.MaxMessageSizeOptions, session.ServerOptions.AllowBareNewlines == false);
+
+            SmtpResponse? response = null;
+            Exception? failure = null;
+
             try
             {
-                var messageStore = session.Services.MessageStore;
-
-                SmtpResponse? response = null;
-                var received = false;
-
-                await session.Pipe.Input.ReadDotBlockAsync(
-                    async buffer =>
-                    {
-                        if (session.ServerOptions.AllowBareNewlines == false && buffer.ContainsBareNewline())
-                        {
-                            throw new SmtpResponseException(BareNewlineNotAllowed);
-                        }
-
-                        received = true;
-
-                        response = await SaveAsync(session, messageStore, buffer, cancellationToken).ConfigureAwait(false);
-                    },
-                    session.ServerOptions.MaxMessageSizeOptions,
-                    cancellationToken).ConfigureAwait(false);
-
-                if (received == false)
-                {
-                    // the connection has been closed before the end of the message
-                    return false;
-                }
-
-                // a message that has been received has been answered by the store
-                await session.Pipe.Output.WriteReplyAsync(response!, cancellationToken).ConfigureAwait(false);
-            }
-            catch (SmtpResponseException)
-            {
-                throw;
+                // the client is waiting for a reply, a store that does not return one is handled like any other failure of the store
+                response = await session.Services.MessageStore.SaveAsync(session, session.Transaction, message, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The message store did not return a response.");
             }
             catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false)
             {
+                failure = exception;
+            }
+            finally
+            {
+                // the store has nothing more to read, whatever it kept
+                await message.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (failure is SmtpResponseException { IsQuitRequested: true } && message.Fault == null && message.Rejection == null)
+            {
+                // the store ends the session, what is left of the message is not read
+                session.Telemetry.MessageEnded(session, activity, message.Size, ((SmtpResponseException)failure).Response, null);
+
+                ExceptionDispatchInfo.Throw(failure);
+            }
+
+            // The client is answered when it has sent the complete message, whatever the store read of it. What the server finds
+            // in the message decides: the store did not see a message that is not accepted to its end.
+            await message.DrainAsync(cancellationToken).ConfigureAwait(false);
+
+            if (message.IsConnectionClosed)
+            {
+                // nobody is there to be answered
+                SmtpServerTelemetry.MessageNotReceived(activity, message.Size, message.Fault!);
+
+                return false;
+            }
+
+            var notAccepted = message.Fault ?? message.Rejection;
+
+            if (notAccepted != null)
+            {
+                // the message is too large (the session ends), the connection failed, or a line does not end with CRLF
+                SmtpServerTelemetry.MessageNotReceived(activity, message.Size, notAccepted);
+
+                ExceptionDispatchInfo.Throw(notAccepted);
+            }
+
+            if (failure is SmtpResponseException rejected)
+            {
+                // the store rejected the message with a reply of its own
+                session.Telemetry.MessageEnded(session, activity, message.Size, rejected.Response, null);
+
+                ExceptionDispatchInfo.Throw(failure);
+            }
+
+            if (response == null)
+            {
+                session.Telemetry.MessageEnded(session, activity, message.Size, SmtpResponse.TransactionFailed, failure);
+
                 // the client is only told that the transaction failed, the application has to be able to find out why
-                session.RaiseResponseException(new SmtpResponseException(SmtpResponse.TransactionFailed, exception));
+                session.RaiseResponseException(new SmtpResponseException(SmtpResponse.TransactionFailed, failure!));
 
                 await session.Pipe.Output.WriteReplyAsync(SmtpResponse.TransactionFailed, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
+            session.Telemetry.MessageEnded(session, activity, message.Size, response, null);
+
+            await session.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
+
             return true;
-        }
-
-        /// <summary>
-        /// Passes the message to the message store and reports how that ended.
-        /// </summary>
-        /// <param name="context">The execution context to operate on.</param>
-        /// <param name="messageStore">The message store of the application.</param>
-        /// <param name="buffer">The content of the message.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>The reply of the message store.</returns>
-        static async Task<SmtpResponse> SaveAsync(SmtpSessionContext context, IMessageStore messageStore, ReadOnlySequence<byte> buffer, CancellationToken cancellationToken)
-        {
-            var size = buffer.Length;
-
-            // what the store does, e.g. a call of a database, is a part of this activity
-            using var activity = SmtpServerTelemetry.MessageStarted(context, size);
-
-            try
-            {
-                // the client is waiting for a reply, a store that does not return one is handled like any other failure of the store
-                var response = await messageStore.SaveAsync(context, context.Transaction, buffer, cancellationToken).ConfigureAwait(false)
-                    ?? throw new InvalidOperationException("The message store did not return a response.");
-
-                context.Telemetry.MessageEnded(context, activity, size, response, null);
-
-                return response;
-            }
-            catch (SmtpResponseException exception)
-            {
-                // the store rejected the message with a reply of its own
-                context.Telemetry.MessageEnded(context, activity, size, exception.Response, null);
-
-                throw;
-            }
-            catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false)
-            {
-                context.Telemetry.MessageEnded(context, activity, size, SmtpResponse.TransactionFailed, exception);
-
-                throw;
-            }
         }
 
         /// <summary>

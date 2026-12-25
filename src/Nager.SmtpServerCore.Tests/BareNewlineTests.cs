@@ -1,7 +1,11 @@
 ﻿using Nager.SmtpServerCore.IO;
+using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Storage;
 using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
+using System.Buffers;
+using System.IO.Pipelines;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Xunit;
@@ -95,16 +99,43 @@ namespace Nager.SmtpServerCore.Tests
         [InlineData(true, "first", "\nsecond")]
         [InlineData(true, "first\r", "\r\nsecond")]
         [InlineData(true, "first\r\n", "second\r")]
-        public void BareNewline_IsFoundAcrossSegments(bool expected, params string[] values)
+        [InlineData(true, "\n")]
+        [InlineData(true, "\r")]
+        [InlineData(true, ".\r", "x")]
+        [InlineData(true, "first\r\n.\r", "second")]
+        public async Task BareNewline_IsFoundHoweverTheMessageArrives(bool expected, params string[] values)
         {
-            var segments = new ByteArraySegmentList();
+            // the parts arrive one after the other, a line break can be split between two of them
+            var parts = values.Append("\r\n.\r\n").Select(Encoding.ASCII.GetBytes).ToArray();
+            var reader = PipeReader.Create(new ChunkedStream(parts), new StreamPipeReaderOptions(bufferSize: 16, minimumReadSize: 1));
 
-            foreach (var value in values)
+            string? content = null;
+
+            var read = reader.ReadDotBlockAsync(
+                buffer =>
+                {
+                    content = Encoding.ASCII.GetString(buffer.ToArray());
+
+                    return Task.CompletedTask;
+                },
+                new MaxMessageSizeOptions(),
+                TestContext.Current.CancellationToken,
+                rejectBareNewlines: true);
+
+            if (expected)
             {
-                segments.Append(Encoding.ASCII.GetBytes(value));
-            }
+                var exception = await Assert.ThrowsAsync<SmtpResponseException>(async () => await read);
 
-            Assert.Equal(expected, segments.Build().ContainsBareNewline());
+                Assert.Equal(SmtpReplyCode.TransactionFailed, exception.Response.ReplyCode);
+                Assert.False(exception.IsQuitRequested);
+                Assert.Null(content);
+            }
+            else
+            {
+                await read;
+
+                Assert.Equal(string.Concat(values), content);
+            }
         }
     }
 }
