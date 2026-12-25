@@ -58,6 +58,8 @@ using var gracePeriod = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 await smtpServer.StopAsync(gracePeriod.Token);
 ```
 
+A server is used once: stopping it is final, also when it is stopped while it starts or before it has been started.
+
 The message store is required, a server does not accept messages that nobody stores.
 Use `MessageStore.Null` for a server that is meant to discard every message, e.g. in a test.
 

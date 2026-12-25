@@ -26,6 +26,8 @@
 - The name of a command has to be followed by whitespace or by the end of the line. `HELO[127.0.0.1]` or `EHLO1.2.3.4` were accepted and are answered with `502` like every other unknown command.
 - The method of AUTH has to be followed by whitespace, `AUTH PLAIN=...` or `AUTH LOGIN;` were accepted and are answered with `504`. A text behind the initial response was ignored and is rejected with `501`. More than one whitespace character in front of the initial response is accepted.
 - The library no longer makes its internals visible to an assembly named `SampleApp`.
+- Stopping a server is final, whenever it comes. A server that is stopped with `StopAsync`, `Shutdown` or `Dispose` before it has been started does not start any more: `StartAsync` throws an `InvalidOperationException` and `RunAsync` completes at once. After `Shutdown` the server used to open its endpoints and to close them right away, and `StartAsync` reported a server that listens.
+- The sessions and the handlers of the application for their events no longer run in the execution context of the code that started the server: they do not see its `AsyncLocal` values, and a session is not a child of the activity that was current at that time.
 - A client that sends nothing for the `CommandWaitTimeout` while it sends a message is ended with `421 Timeout while waiting for input.`, the time starts again with every part of the message that arrives. A read of the message ends with an `OperationCanceledException` when the session is cancelled, whatever token the message store passes to it, a synchronous read as well.
 
 ### Added
@@ -69,6 +71,11 @@
 
 ### Fixed
 
+- A server that was stopped while it started kept running. `StopAsync` took it for a server that had not been started and returned, e.g. when a host is stopped while it starts. The stop waits for the start now and then stops the server.
+- A server that was disposed while it started left its endpoints open, the ports stayed taken as long as the process lived.
+- `Shutdown()` threw an `ObjectDisposedException` for a server that had been disposed, `StopAsync` and a second `Dispose` did not.
+- Code that awaited `ShutdownTask` ran inside the stop of the server. When it waited there for the server to stop (`RunAsync(...).Wait()`), it waited for itself.
+- Every session was a child of the activity that was current when the server was started, e.g. the startup of the application: one trace without an end for all the sessions of the server.
 - A handler for `SessionFaulted` that threw for a connection that could not be accepted ended the loop that accepts the connections of the endpoint. A server with one endpoint stopped listening without a word, with several the endpoint kept its port and never greeted a client again. Such a failed accept, e.g. when the process has run out of file descriptors, raises the event with a session that never had a client, so a handler that reads the remote endpoint from the context throws. The exception is logged (`EventHandlerFailed`) and the endpoint goes on, the reason why the connection could not be accepted is logged before the handler is called.
 - A handler for `EndpointStopped` that threw ended the stop of the server: the other endpoints stayed open, `ShutdownTask` never completed and the sessions were not waited for. The server stops completely, the task of `RunAsync` and `StopAsync` reports the exception afterwards (an `AggregateException` when more than one handler or listener failed).
 - A handler for `EndpointStarted` that threw left the endpoint open that had just been started, the port stayed taken and the start could not be repeated. The start still fails with the exception of the handler.

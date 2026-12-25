@@ -3,7 +3,6 @@ using Nager.SmtpServerCore.Net;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -43,9 +42,21 @@ namespace Nager.SmtpServerCore
 
         readonly CancellationTokenSource _shutdownTokenSource = new CancellationTokenSource();
         readonly CancellationTokenSource _sessionTokenSource = new CancellationTokenSource();
-        TaskCompletionSource<bool> _shutdownTask = new TaskCompletionSource<bool>();
+
+        // The tokens are taken once. A source that has been disposed cannot be asked for its token, and a server that is
+        // disposed while it starts still has to close the endpoints that it has opened.
+        readonly CancellationToken _listenerToken;
+        readonly CancellationToken _sessionToken;
+
+        // guards the three fields below, whether the server starts or stops is decided by one of the two and seen by the other
+        readonly Lock _gate = new Lock();
         Task? _completion;
-        int _started;
+        bool _started;
+        bool _stopRequested;
+
+        // Whoever awaits the task goes on somewhere else, not inside the stop of the server: code that waits there
+        // for the server to stop would wait for itself.
+        TaskCompletionSource<bool> _shutdownTask = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool _disposed;
 
         /// <summary>
@@ -82,6 +93,8 @@ namespace Nager.SmtpServerCore
             _options = options;
             _serviceSource = serviceSource;
             _sessionManager = new SmtpSessionManager(this, options.MaxConcurrentSessions);
+            _listenerToken = _shutdownTokenSource.Token;
+            _sessionToken = _sessionTokenSource.Token;
         }
 
         /// <inheritdoc/>
@@ -96,6 +109,8 @@ namespace Nager.SmtpServerCore
         {
             if (_disposed) return;
 
+            _disposed = true;
+
             if (disposing)
             {
                 Cancel();
@@ -104,8 +119,6 @@ namespace Nager.SmtpServerCore
                 _shutdownTokenSource.Dispose();
                 _sessionTokenSource.Dispose();
             }
-
-            _disposed = true;
         }
 
         /// <summary>
@@ -162,10 +175,17 @@ namespace Nager.SmtpServerCore
         /// <param name="cancellationToken">The cancellation token, when it is cancelled the server stops listening and the active sessions are cancelled.</param>
         /// <returns>A task that completes when the server has stopped listening and all sessions have ended.</returns>
         /// <exception cref="InvalidOperationException">The options are not valid, a required service is missing or the server has already been started.</exception>
-        /// <remarks>The task fails when one of the endpoints cannot be opened, e.g. because its port is already in use.</remarks>
+        /// <remarks>
+        /// The task fails when one of the endpoints cannot be opened, e.g. because its port is already in use.
+        /// A server that has been stopped before it could start has nothing to run, the task completes at once.
+        /// </remarks>
         public async Task RunAsync(CancellationToken cancellationToken = default)
         {
             var completion = Start();
+            if (completion == null)
+            {
+                return;
+            }
 
             using var registration = cancellationToken.UnsafeRegister(static state => ((SmtpServer)state!).Cancel(), this);
 
@@ -178,7 +198,8 @@ namespace Nager.SmtpServerCore
         /// </summary>
         /// <param name="cancellationToken">The cancellation token for the start. Cancelling it after the server has been started does not stop the server.</param>
         /// <returns>A task that completes when the server listens on all of its endpoints.</returns>
-        /// <exception cref="InvalidOperationException">The options are not valid, a required service is missing or the server has already been started.</exception>
+        /// <exception cref="InvalidOperationException">The options are not valid, a required service is missing, the server has already been started
+        /// or it has been stopped: stopping is final whenever it comes, a server that has been stopped before it has been started does not start.</exception>
         /// <remarks>The task fails when one of the endpoints cannot be opened, e.g. because its port is already in use.</remarks>
         public Task StartAsync(CancellationToken cancellationToken = default)
         {
@@ -189,9 +210,9 @@ namespace Nager.SmtpServerCore
 
             try
             {
-                Start();
-
-                return Task.CompletedTask;
+                return Start() == null
+                    ? Task.FromException(new InvalidOperationException("The server has been stopped, it cannot be started."))
+                    : Task.CompletedTask;
             }
             catch (Exception exception)
             {
@@ -204,16 +225,26 @@ namespace Nager.SmtpServerCore
         /// </summary>
         /// <param name="cancellationToken">When it is cancelled the sessions that are still active are cancelled, the time until then is the time the clients get to finish.</param>
         /// <returns>A task that completes when the server has stopped listening and all sessions have ended.</returns>
+        /// <remarks>
+        /// Stopping is final whenever it comes. A server that is stopped while it starts stops when it has started,
+        /// one that is stopped before it has been started does not start any more.
+        /// </remarks>
         public async Task StopAsync(CancellationToken cancellationToken = default)
         {
-            var completion = Volatile.Read(ref _completion);
-            if (completion == null)
+            StopListening();
+
+            Task? completion;
+
+            lock (_gate)
             {
-                // a server that has not been started has nothing to stop
-                return;
+                completion = _completion;
             }
 
-            StopListening();
+            if (completion == null)
+            {
+                // a server that has not been started has nothing to wait for
+                return;
+            }
 
             using var registration = cancellationToken.UnsafeRegister(static state => ((SmtpServer)state!).Cancel(), this);
 
@@ -223,23 +254,43 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// Opens the endpoints and starts to accept connections.
         /// </summary>
-        /// <returns>A task that completes when the server has stopped listening and all sessions have ended.</returns>
-        Task Start()
+        /// <returns>A task that completes when the server has stopped listening and all sessions have ended,
+        /// null when the server has been stopped before and does not start.</returns>
+        Task? Start()
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
             ValidateOptions();
             _serviceSource.Validate();
 
-            if (Interlocked.Exchange(ref _started, 1) == 1)
-            {
-                throw new InvalidOperationException("The server has already been started.");
-            }
+            TaskCompletionSource stopped;
 
-            if (_shutdownTask.Task.IsCompleted)
+            lock (_gate)
             {
-                // an earlier start failed, this one has its own shutdown to report
-                _shutdownTask = new TaskCompletionSource<bool>();
+                if (_started)
+                {
+                    throw new InvalidOperationException("The server has already been started.");
+                }
+
+                if (_stopRequested)
+                {
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+
+                    return null;
+                }
+
+                _started = true;
+
+                if (_shutdownTask.Task.IsCompleted)
+                {
+                    // an earlier start failed, this one has its own shutdown to report
+                    _shutdownTask = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+
+                // From here on there is something to stop. A stop that comes while the endpoints are opened finds this task and
+                // waits for it, it is not taken for the stop of a server that has not been started.
+                stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _completion = stopped.Task;
             }
 
             var endpointListeners = new List<KeyValuePair<EndpointDefinition, IEndpointListener>>();
@@ -258,8 +309,14 @@ namespace Nager.SmtpServerCore
                 Close(endpointListeners, null);
 
                 // the server does not listen, and it can be started again when the endpoint is available
-                _shutdownTask.TrySetResult(true);
-                Volatile.Write(ref _started, 0);
+                lock (_gate)
+                {
+                    _completion = null;
+                    _started = false;
+                    _shutdownTask.TrySetResult(true);
+                }
+
+                stopped.TrySetResult();
 
                 throw;
             }
@@ -269,56 +326,78 @@ namespace Nager.SmtpServerCore
                 _serviceSource.Telemetry.ServerListening(endpointDefinition.Endpoint, endpointDefinition.IsSecure);
             }
 
-            var completion = ListenAsync(endpointListeners);
-            Volatile.Write(ref _completion, completion);
+            // The loops that accept the connections, and with them the sessions, do not belong to the code that happened to start the
+            // server: not to its activity, every session of the server would be a part of that one trace for good, and not to its
+            // AsyncLocal values. The endpoints are open, a client that connects before the loops run waits in the queue of the system.
+            if (ExecutionContext.IsFlowSuppressed())
+            {
+                _ = Task.Run(() => ListenAsync(endpointListeners, stopped));
+            }
+            else
+            {
+                using (ExecutionContext.SuppressFlow())
+                {
+                    _ = Task.Run(() => ListenAsync(endpointListeners, stopped));
+                }
+            }
 
-            return completion;
+            return stopped.Task;
         }
 
         /// <summary>
         /// Accepts the connections of the endpoints until the server is stopped.
         /// </summary>
         /// <param name="endpointListeners">The listeners of the endpoints.</param>
-        /// <returns>A task that completes when the server has stopped listening and all sessions have ended.</returns>
-        async Task ListenAsync(List<KeyValuePair<EndpointDefinition, IEndpointListener>> endpointListeners)
+        /// <param name="stopped">Completed when the server has stopped listening and all sessions have ended.</param>
+        /// <returns>A task which performs the operation.</returns>
+        async Task ListenAsync(List<KeyValuePair<EndpointDefinition, IEndpointListener>> endpointListeners, TaskCompletionSource stopped)
         {
-            // The listeners are stopped by Shutdown and StopAsync, the active sessions can finish.
-            // The sessions are cancelled by the token of RunAsync or StopAsync, or when the server is disposed.
-            var listenerToken = _shutdownTokenSource.Token;
-            var sessionToken = _sessionTokenSource.Token;
-
             var failures = new List<Exception>();
 
             try
             {
-                var tasks = endpointListeners.Select(e => ListenAsync(e.Key, e.Value, listenerToken, sessionToken));
+                try
+                {
+                    // The listeners are stopped by Shutdown and StopAsync, the active sessions can finish.
+                    // The sessions are cancelled by the token of RunAsync or StopAsync, or when the server is disposed.
+                    var tasks = endpointListeners.Select(e => ListenAsync(e.Key, e.Value, _listenerToken, _sessionToken));
 
-                await Task.WhenAll(tasks).ConfigureAwait(false);
+                    await Task.WhenAll(tasks).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    failures.Add(exception);
+                }
+
+                // The server stops completely, whatever fails on the way: every endpoint is closed, the shutdown is reported and the sessions
+                // are waited for. What failed, e.g. a handler of the application for the EndpointStopped event, is reported afterwards.
+                Close(endpointListeners, failures);
+
+                _serviceSource.Telemetry.ServerStoppedListening();
+                ShutdownSource.TrySetResult(true);
+
+                await _sessionManager.WaitAsync().ConfigureAwait(false);
+
+                _serviceSource.Telemetry.ServerStopped();
             }
             catch (Exception exception)
             {
                 failures.Add(exception);
             }
 
-            // The server stops completely, whatever fails on the way: every endpoint is closed, the shutdown is reported and the sessions
-            // are waited for. What failed, e.g. a handler of the application for the EndpointStopped event, is reported afterwards.
-            Close(endpointListeners, failures);
-
-            _serviceSource.Telemetry.ServerStoppedListening();
-            _shutdownTask.TrySetResult(true);
-
-            await _sessionManager.WaitAsync().ConfigureAwait(false);
-
-            _serviceSource.Telemetry.ServerStopped();
-
-            if (failures.Count == 1)
+            switch (failures.Count)
             {
-                ExceptionDispatchInfo.Throw(failures[0]);
-            }
+                case 0:
+                    stopped.TrySetResult();
+                    break;
 
-            if (failures.Count > 1)
-            {
-                throw new AggregateException(failures);
+                case 1:
+                    stopped.TrySetException(failures[0]);
+                    break;
+
+                default:
+                    stopped.TrySetException(new AggregateException(failures));
+                    break;
             }
         }
 
@@ -363,6 +442,13 @@ namespace Nager.SmtpServerCore
         /// </summary>
         void StopListening()
         {
+            lock (_gate)
+            {
+                // a start that has not opened its endpoints yet finds the task of this server and is stopped by the token,
+                // one that comes later finds this
+                _stopRequested = true;
+            }
+
             try
             {
                 _shutdownTokenSource.Cancel();
@@ -413,9 +499,13 @@ namespace Nager.SmtpServerCore
         /// completes when the last session has ended. Cancel the token that has been passed to <see cref="RunAsync"/> to end the sessions as well,
         /// or use <see cref="StopAsync"/>, which also waits for the sessions.
         /// </summary>
+        /// <remarks>
+        /// Like <see cref="StopAsync"/> it is final: a server that is shut down before it has been started does not start any more.
+        /// A server that has been disposed is shut down already.
+        /// </remarks>
         public void Shutdown()
         {
-            _shutdownTokenSource.Cancel();
+            StopListening();
         }
 
         /// <summary>
@@ -487,6 +577,17 @@ namespace Nager.SmtpServerCore
         /// <summary>
         /// The task that completes when the server has shutdown and stopped accepting new sessions, or when it could not be started.
         /// </summary>
-        public Task ShutdownTask => _shutdownTask.Task;
+        public Task ShutdownTask => ShutdownSource.Task;
+
+        TaskCompletionSource<bool> ShutdownSource
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _shutdownTask;
+                }
+            }
+        }
     }
 }

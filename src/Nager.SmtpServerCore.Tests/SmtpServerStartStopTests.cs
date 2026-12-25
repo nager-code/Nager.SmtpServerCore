@@ -56,6 +56,69 @@ namespace Nager.SmtpServerCore.Tests
             return await Task.WhenAny(task, Task.Delay(WaitTimeout, Cancellation)) == task;
         }
 
+        static async Task<bool> CanConnectAsync(int port)
+        {
+            try
+            {
+                using var tcpClient = new TcpClient();
+                await tcpClient.ConnectAsync(IPAddress.Loopback, port, Cancellation);
+
+                return true;
+            }
+            catch (SocketException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// A factory that holds the start of the server up while it opens its endpoint.
+        /// </summary>
+        sealed class GatedListenerFactory : EndpointListenerFactory
+        {
+            int _stopped;
+
+            public GatedListenerFactory()
+            {
+                EndpointStarted += (_, args) => Port = ((IPEndPoint)args.LocalEndPoint).Port;
+                EndpointStopped += (_, _) => Interlocked.Increment(ref _stopped);
+            }
+
+            public int Port { get; private set; }
+
+            /// <summary>How often an endpoint has been closed.</summary>
+            public int Stopped => Volatile.Read(ref _stopped);
+
+            /// <summary>Set when the server starts to open its endpoint.</summary>
+            public ManualResetEventSlim Opening { get; } = new ManualResetEventSlim();
+
+            /// <summary>The server goes on when this is set.</summary>
+            public ManualResetEventSlim Continue { get; } = new ManualResetEventSlim();
+
+            /// <summary>The endpoint cannot be opened.</summary>
+            public bool Fail { get; set; }
+
+            public override IEndpointListener CreateListener(EndpointDefinition endpointDefinition)
+            {
+                Opening.Set();
+                Continue.Wait(TimeSpan.FromSeconds(10));
+
+                if (Fail)
+                {
+                    throw new SocketException((int)SocketError.AddressAlreadyInUse);
+                }
+
+                return base.CreateListener(endpointDefinition);
+            }
+
+            public SmtpServer CreateServer()
+            {
+                var options = new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint)).Build();
+
+                return new SmtpServer(options, new SmtpServerServices { MessageStore = MessageStore.Null, EndpointListenerFactory = this });
+            }
+        }
+
         [Fact]
         public async Task StartAsync_ReturnsWhenTheServerListens()
         {
@@ -210,12 +273,162 @@ namespace Nager.SmtpServerCore.Tests
         {
             using var started = new StartedServer();
 
+            // the host stops and disposes in an order it chooses, also a server that it did not get to start
             await started.Server.StopAsync(Cancellation);
+            await started.Server.StopAsync(Cancellation);
+        }
 
-            // stopping twice is not an error either
+        [Fact]
+        public async Task StopAsync_Twice_IsNotAnError()
+        {
+            using var started = new StartedServer();
+
             await started.Server.StartAsync(Cancellation);
             await started.Server.StopAsync(Cancellation);
             await started.Server.StopAsync(Cancellation);
+
+            Assert.False(await CanConnectAsync(started.Port));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ServerThatIsStoppedBeforeItHasBeenStarted_DoesNotStart(bool shutdown)
+        {
+            using var started = new StartedServer();
+
+            // Whoever stops a server cannot know how far the code that starts it has come, e.g. on another thread.
+            // Stopping is final whenever it comes: otherwise the server would run after it has been stopped.
+            if (shutdown)
+            {
+                started.Server.Shutdown();
+            }
+            else
+            {
+                await started.Server.StopAsync(Cancellation);
+            }
+
+            // StartAsync reported a server that listens: after Shutdown it opened the endpoints and closed them at once
+            await Assert.ThrowsAsync<InvalidOperationException>(() => started.Server.StartAsync(Cancellation));
+
+            // RunAsync runs the server until it is stopped, that is now
+            await started.Server.RunAsync(Cancellation).WaitAsync(WaitTimeout, Cancellation);
+
+            Assert.True(started.Port == 0, "an endpoint has been opened");
+        }
+
+        [Fact]
+        public async Task StopAsync_WhileTheServerStarts_StopsTheServer()
+        {
+            var listenerFactory = new GatedListenerFactory();
+            using var server = listenerFactory.CreateServer();
+
+            var start = Task.Run(() => server.StartAsync(Cancellation), Cancellation);
+            Assert.True(listenerFactory.Opening.Wait(WaitTimeout, Cancellation));
+
+            // the host is stopped while it starts
+            var stop = server.StopAsync(new CancellationToken(true));
+
+            await Task.Delay(100, Cancellation);
+
+            // The stop was taken for the stop of a server that has not been started: it completed, and then the server started and ran.
+            Assert.False(stop.IsCompleted, "the stop completed while the server was still starting");
+
+            listenerFactory.Continue.Set();
+
+            await start;
+            await stop.WaitAsync(WaitTimeout, Cancellation);
+
+            Assert.NotEqual(0, listenerFactory.Port);
+            Assert.False(await CanConnectAsync(listenerFactory.Port), "the server has been stopped and listens");
+            Assert.Equal(1, listenerFactory.Stopped);
+            Assert.True(server.ShutdownTask.IsCompleted);
+        }
+
+        [Fact]
+        public async Task StopAsync_WhileAStartFails_Completes()
+        {
+            var listenerFactory = new GatedListenerFactory { Fail = true };
+            using var server = listenerFactory.CreateServer();
+
+            var start = Task.Run(() => server.StartAsync(Cancellation), Cancellation);
+            Assert.True(listenerFactory.Opening.Wait(WaitTimeout, Cancellation));
+
+            var stop = server.StopAsync(new CancellationToken(true));
+
+            listenerFactory.Continue.Set();
+
+            // the start fails with its own reason, the stop has nothing left to wait for
+            await Assert.ThrowsAsync<SocketException>(() => start);
+            await stop.WaitAsync(WaitTimeout, Cancellation);
+
+            // a start that failed can be repeated, but not after the server has been stopped
+            listenerFactory.Fail = false;
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(Cancellation));
+            Assert.Equal(0, listenerFactory.Port);
+        }
+
+        [Fact]
+        public async Task Dispose_WhileTheServerStarts_ClosesTheEndpoints()
+        {
+            var listenerFactory = new GatedListenerFactory();
+            var server = listenerFactory.CreateServer();
+
+            var start = Task.Run(() => server.StartAsync(Cancellation), Cancellation);
+            Assert.True(listenerFactory.Opening.Wait(WaitTimeout, Cancellation));
+
+            server.Dispose();
+
+            listenerFactory.Continue.Set();
+
+            await start;
+
+            // The endpoint that the start opened was never closed: the server asked a cancellation source for its token
+            // that had been disposed. The port stayed taken as long as the process lived.
+            Assert.True(await TestServer.WaitUntilAsync(() => listenerFactory.Stopped == 1), "the endpoint has not been closed");
+            Assert.False(await CanConnectAsync(listenerFactory.Port), "the server has been disposed and listens");
+        }
+
+        [Fact]
+        public async Task Shutdown_OfADisposedServer_DoesNotThrow()
+        {
+            var started = new StartedServer();
+
+            await started.Server.StartAsync(Cancellation);
+
+            started.Dispose();
+
+            // what the host does at its end comes in an order that it chooses: StopAsync and a second Dispose have always been fine
+            await started.Server.StopAsync(new CancellationToken(true)).WaitAsync(WaitTimeout, Cancellation);
+            started.Dispose();
+
+            started.Server.Shutdown();
+
+            Assert.False(await CanConnectAsync(started.Port));
+        }
+
+        [Fact]
+        public async Task CodeThatAwaitsShutdownTask_CanWaitForTheServerToStop()
+        {
+            using var started = new StartedServer();
+
+            var run = started.Server.RunAsync(Cancellation);
+
+            async Task<bool> AfterShutdownAsync()
+            {
+                await started.Server.ShutdownTask.ConfigureAwait(false);
+
+                // The server no longer accepts connections, now the sessions are waited for: there is none. This code ran inside
+                // the stop of the server, which could not go on before it returned.
+                return run.Wait(TimeSpan.FromSeconds(3), Cancellation);
+            }
+
+            var afterShutdown = AfterShutdownAsync();
+
+            started.Server.Shutdown();
+
+            Assert.True(await afterShutdown.WaitAsync(WaitTimeout, Cancellation), "RunAsync did not complete after Shutdown although no session is active");
         }
 
         [Fact]

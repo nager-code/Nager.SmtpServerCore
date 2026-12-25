@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Logging;
 using Nager.SmtpServerCore.Authentication;
 using Nager.SmtpServerCore.Diagnostics;
+using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Storage;
 using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
@@ -11,6 +12,7 @@ using System.Diagnostics.Metrics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -396,6 +398,75 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal(SmtpServerDiagnostics.MeterName, typeof(SmtpServer).Namespace);
             Assert.Equal(SmtpServerDiagnostics.ActivitySourceName, typeof(SmtpServer).Namespace);
             Assert.Equal(SmtpServerDiagnostics.LogCategory, typeof(SmtpServer).FullName);
+        }
+
+        static readonly AsyncLocal<string?> Ambient = new AsyncLocal<string?>();
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Sessions_DoNotBelongToTheCodeThatStartedTheServer(bool run)
+        {
+            using var activities = new ActivityRecorder();
+            using var applicationSource = new ActivitySource("Tests.Application");
+            using var applicationListener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == "Tests.Application",
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            };
+
+            ActivitySource.AddActivityListener(applicationListener);
+
+            var port = 0;
+            var listenerFactory = new EndpointListenerFactory();
+            listenerFactory.EndpointStarted += (_, args) => port = ((System.Net.IPEndPoint)args.LocalEndPoint).Port;
+
+            using var server = new SmtpServer(
+                new SmtpServerOptionsBuilder().ServerName("localhost").Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint)).Build(),
+                new SmtpServerServices { MessageStore = MessageStore.Null, EndpointListenerFactory = listenerFactory });
+
+            var ambientOfTheSession = "not set";
+            server.SessionCreated += (_, _) => ambientOfTheSession = Ambient.Value;
+
+            ActivityTraceId startupTrace;
+            Task completion;
+
+            // the startup of the application, or the request of an administrator that starts the server
+            using (var startup = applicationSource.StartActivity("startup"))
+            {
+                Assert.NotNull(startup);
+
+                startupTrace = startup.TraceId;
+                Ambient.Value = "state of the code that started the server";
+
+                completion = run ? server.RunAsync(TestContext.Current.CancellationToken) : server.StartAsync(TestContext.Current.CancellationToken);
+            }
+
+            Ambient.Value = null;
+
+            // a client connects, any time later
+            using (var tcpClient = new System.Net.Sockets.TcpClient())
+            {
+                await tcpClient.ConnectAsync(System.Net.IPAddress.Loopback, port, TestContext.Current.CancellationToken);
+
+                using var client = new TestClient(tcpClient);
+
+                Assert.StartsWith("220 ", await client.ReadReplyAsync());
+                Assert.StartsWith("221 ", await client.CommandAsync("QUIT"));
+            }
+
+            Assert.True(await TestServer.WaitUntilAsync(() => activities.SessionOf(port) != null), "the session has not been reported as an activity");
+
+            await server.StopAsync(new CancellationToken(true));
+            await completion;
+
+            // Every session of the server was a child of the activity that was current when the server was started: one trace
+            // without an end, under a parent that ended long ago. And the handlers of the sessions saw the AsyncLocal values of that code.
+            var session = activities.SessionOf(port)!;
+
+            Assert.Null(session.ParentId);
+            Assert.NotEqual(startupTrace, session.TraceId);
+            Assert.Null(ambientOfTheSession);
         }
     }
 }
