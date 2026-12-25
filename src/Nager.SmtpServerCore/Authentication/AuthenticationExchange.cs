@@ -1,5 +1,6 @@
 ﻿using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Protocol;
+using Nager.SmtpServerCore.Text;
 using System;
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
@@ -114,7 +115,8 @@ namespace Nager.SmtpServerCore.Authentication
         /// <param name="password">The password.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns><see cref="AuthenticationMechanismResult.Succeeded"/> if the user authenticator accepted the credentials,
-        /// <see cref="AuthenticationMechanismResult.Failed"/> if not.</returns>
+        /// <see cref="AuthenticationMechanismResult.Failed"/> if not, or if the name of the user contains a control character: the
+        /// user authenticator is not asked for such a name.</returns>
         /// <exception cref="InvalidOperationException">The server has no user authenticator. A mechanism that verifies passwords says so with
         /// <see cref="AuthenticationMechanism.RequiresUserAuthenticator"/> and is then not offered by such a server.</exception>
         public async Task<AuthenticationMechanismResult> AuthenticateAsync(string user, string password, CancellationToken cancellationToken)
@@ -123,6 +125,13 @@ namespace Nager.SmtpServerCore.Authentication
             ArgumentNullException.ThrowIfNull(password);
 
             User = user;
+
+            if (SingleLine.ContainsControlCharacter(user))
+            {
+                // No user has such a name (RFC 4013 prohibits control characters in a name). The user authenticator is not asked:
+                // a name with a NUL or a line break in it is a risk for whatever the name is passed on to.
+                return AuthenticationMechanismResult.Failed(user);
+            }
 
             var userAuthenticator = _session.Services.UserAuthenticator ?? throw new InvalidOperationException("The user authenticator is not available.");
 
@@ -135,8 +144,9 @@ namespace Nager.SmtpServerCore.Authentication
         /// Decodes a response of the client: text in UTF-8 that is encoded with base64.
         /// </summary>
         /// <param name="response">The response as the client sent it.</param>
-        /// <param name="value">The decoded text.</param>
-        /// <returns>true if the response has been decoded, false if it is not encoded with base64 (also for <c>*</c>, with which a client gives up).</returns>
+        /// <param name="value">The decoded text, empty for <c>=</c> (a response without content).</param>
+        /// <returns>true if the response has been decoded, false if it is not encoded with base64 (also for <c>*</c>, with which a client
+        /// gives up, and for a response with white space or a control character in it).</returns>
         public static bool TryDecodeBase64([NotNullWhen(true)] string? response, [NotNullWhen(true)] out string? value)
         {
             value = null;
@@ -146,12 +156,29 @@ namespace Nager.SmtpServerCore.Authentication
                 return false;
             }
 
-            response = response.Trim();
+            var encoded = response.AsSpan().Trim(" \t");
+
+            if (encoded is "=")
+            {
+                value = string.Empty;
+
+                return true;
+            }
+
+            // The decoder of .NET skips white space, also a line break, wherever it is. The line of a challenge is not read by
+            // the parser of the commands, so nothing else holds it to what a response may consist of.
+            foreach (var character in encoded)
+            {
+                if (char.IsAsciiLetterOrDigit(character) == false && character is not ('+' or '/' or '='))
+                {
+                    return false;
+                }
+            }
 
             // the decoded value is never longer than its Base64 encoding, a long line must not exhaust the stack
-            Span<byte> buffer = response.Length <= 1024 ? stackalloc byte[response.Length] : new byte[response.Length];
+            Span<byte> buffer = encoded.Length <= 1024 ? stackalloc byte[encoded.Length] : new byte[encoded.Length];
 
-            if (Convert.TryFromBase64String(response, buffer, out var bytesWritten) == false)
+            if (Convert.TryFromBase64Chars(encoded, buffer, out var bytesWritten) == false)
             {
                 return false;
             }

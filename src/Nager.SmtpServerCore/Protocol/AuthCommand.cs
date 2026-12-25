@@ -201,9 +201,14 @@ namespace Nager.SmtpServerCore.Protocol
 
                 var start = position;
 
-                // nothing follows the response
-                if (SmtpSyntax.TryReadBase64(line, ref position) == false || SmtpSyntax.IsEnd(line, position) == false)
+                if (line[position] == '=' && SmtpSyntax.IsEnd(line, position + 1))
                 {
+                    // a response without content: the client has nothing to send and does not want to be asked (RFC 4954, section 4)
+                    position++;
+                }
+                else if (SmtpSyntax.TryReadBase64(line, ref position) == false || SmtpSyntax.IsEnd(line, position) == false)
+                {
+                    // nothing follows the response
                     errorResponse = SmtpResponse.SyntaxError;
 
                     return false;
