@@ -389,8 +389,8 @@ namespace Nager.SmtpServerCore
                 // are waited for. What failed, e.g. a handler of the application for the EndpointStopped event, is reported afterwards.
                 Close(endpointListeners, failures);
 
-                _serviceSource.Telemetry.ServerStoppedListening();
                 ShutdownSource.TrySetResult(true);
+                _serviceSource.Telemetry.ServerStoppedListening();
 
                 await _sessionManager.WaitAsync().ConfigureAwait(false);
 

@@ -111,33 +111,38 @@ namespace Nager.SmtpServerCore
                 // whatever happens here, the connection has to be closed and the slot has to be released
                 try
                 {
-                    await handle.SessionContext.Pipe.Input.CompleteAsync().ConfigureAwait(false);
-                }
-                catch (Exception)
-                {
-                }
+                    try
+                    {
+                        await handle.SessionContext.Pipe.Input.CompleteAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                    }
 
-                try
-                {
-                    handle.SessionContext.Pipe.Dispose();
-                }
-                catch (Exception)
-                {
-                }
+                    try
+                    {
+                        handle.SessionContext.Pipe.Dispose();
+                    }
+                    catch (Exception)
+                    {
+                    }
 
-                try
-                {
-                    // the services that have been created for this session are released with it
-                    await handle.SessionContext.DisposeServicesAsync().ConfigureAwait(false);
+                    try
+                    {
+                        // the services that have been created for this session are released with it
+                        await handle.SessionContext.DisposeServicesAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception exception)
+                    {
+                        telemetry.SessionServicesNotReleased(handle.SessionContext, exception);
+                    }
                 }
-                catch (Exception exception)
+                finally
                 {
-                    telemetry.SessionServicesNotReleased(handle.SessionContext, exception);
-                }
-
-                if (sessionSlotAcquired)
-                {
-                    _sessionLimitSemaphore.Release();
+                    if (sessionSlotAcquired)
+                    {
+                        _sessionLimitSemaphore.Release();
+                    }
                 }
             }
         }

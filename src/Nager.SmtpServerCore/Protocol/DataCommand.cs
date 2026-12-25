@@ -3,6 +3,7 @@ using Nager.SmtpServerCore.Diagnostics;
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Storage;
 using System;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -64,8 +65,27 @@ namespace Nager.SmtpServerCore.Protocol
             await session.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.StartMailInput, "end with <CRLF>.<CRLF>"), cancellationToken).ConfigureAwait(false);
 
             // what the store does, e.g. a call of a database, is a part of this activity
-            using var activity = SmtpServerTelemetry.MessageStarted(session);
+            var activity = SmtpServerTelemetry.MessageStarted(session);
 
+            try
+            {
+                return await ReceiveAsync(session, activity, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                SmtpServerTelemetry.MessageActivityEnded(activity);
+            }
+        }
+
+        /// <summary>
+        /// Passes the message to the store while the client sends it and answers the client when it has sent all of it.
+        /// </summary>
+        /// <param name="session">The context of the session.</param>
+        /// <param name="activity">The activity of the message.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>true if the message has been answered with the reply of the store.</returns>
+        static async Task<bool> ReceiveAsync(SmtpSessionContext session, Activity? activity, CancellationToken cancellationToken)
+        {
             // the client has as much time for the next part of its message as for a command
             var message = new MessageStream(
                 session.Pipe.Input,

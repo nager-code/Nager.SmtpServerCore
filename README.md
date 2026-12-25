@@ -333,6 +333,9 @@ A password is never logged.
 A handler of the application for `SessionCompleted`, `SessionCancelled` or `SessionFaulted` that throws is logged as an error (`EventHandlerFailed`),
 nobody waits for it. It changes nothing about the session or the server.
 
+The same holds for whoever listens: a logging provider, a listener for the metrics or a listener for the activities that throws
+changes nothing about what the server does. Its exception ends in the server, there is nowhere left to report it to.
+
 ## 🔒 Security defaults
 
 - **TLS**: an endpoint that is marked as secure needs a certificate, building it without one throws. TLS 1.2 and TLS 1.3 are enabled, use `SupportedSslProtocols` to change that.

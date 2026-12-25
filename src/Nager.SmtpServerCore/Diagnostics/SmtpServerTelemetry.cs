@@ -15,6 +15,12 @@ namespace Nager.SmtpServerCore.Diagnostics
     /// <summary>
     /// What a server reports about itself: log messages, metrics and activities. Nothing of it costs more than a check as long as nobody listens.
     /// </summary>
+    /// <remarks>
+    /// Telemetry observes the server, it must not change what the server does. Whoever listens can fail: a logging provider passes its
+    /// exception on to whoever logs (its file cannot be written, it has been disposed with the host while the server still stops), and a
+    /// listener for metrics or activities is code of the application as well. Such an exception ends here. There is no place left to
+    /// report it to, and the server would otherwise answer a client differently, lose a session slot or not stop because nobody could be told.
+    /// </remarks>
     internal sealed partial class SmtpServerTelemetry
     {
         internal const string Completed = "completed";
@@ -61,22 +67,46 @@ namespace Nager.SmtpServerCore.Diagnostics
             var localEndPoint = GetEndPoint(context, EndpointListener.LocalEndPointKey) ?? context.EndpointDefinition.Endpoint;
             var port = (localEndPoint as IPEndPoint)?.Port ?? 0;
 
-            var activity = ActivitySource.StartActivity("SMTP session", ActivityKind.Server);
-            if (activity is { IsAllDataRequested: true })
-            {
-                activity.SetTag("smtp.session.id", context.SessionId.ToString());
-                activity.SetTag("server.port", port);
+            var current = Activity.Current;
+            Activity? activity = null;
 
-                if (remoteEndPoint is IPEndPoint client)
+            try
+            {
+                activity = ActivitySource.StartActivity("SMTP session", ActivityKind.Server);
+                if (activity is { IsAllDataRequested: true })
                 {
-                    activity.SetTag("client.address", client.Address.ToString());
-                    activity.SetTag("client.port", client.Port);
+                    activity.SetTag("smtp.session.id", context.SessionId.ToString());
+                    activity.SetTag("server.port", port);
+
+                    if (remoteEndPoint is IPEndPoint client)
+                    {
+                        activity.SetTag("client.address", client.Address.ToString());
+                        activity.SetTag("client.port", client.Port);
+                    }
                 }
             }
+            catch (Exception)
+            {
+                // a listener failed when it was told about the activity: there is none, also not as the current one
+                Activity.Current = current;
+            }
 
-            _instruments.ActiveSessions.Add(1, SmtpServerInstruments.Port(port));
+            // the session is counted whatever happens to the log entry: its end counts it down again
+            try
+            {
+                _instruments.ActiveSessions.Add(1, SmtpServerInstruments.Port(port));
+            }
+            catch (Exception)
+            {
+            }
 
-            LogSessionStarted(context.SessionId, remoteEndPoint, localEndPoint);
+            try
+            {
+                LogSessionStarted(context.SessionId, remoteEndPoint, localEndPoint);
+            }
+            catch (Exception)
+            {
+            }
 
             return new SessionScope(activity, _timeProvider.GetTimestamp(), port);
         }
@@ -85,8 +115,21 @@ namespace Nager.SmtpServerCore.Diagnostics
         {
             var duration = _timeProvider.GetElapsedTime(scope.Started);
 
-            _instruments.ActiveSessions.Add(-1, SmtpServerInstruments.Port(scope.Port));
-            _instruments.SessionDuration.Record(duration.TotalSeconds, SmtpServerInstruments.Port(scope.Port), SmtpServerInstruments.Outcome(outcome));
+            try
+            {
+                _instruments.ActiveSessions.Add(-1, SmtpServerInstruments.Port(scope.Port));
+            }
+            catch (Exception)
+            {
+            }
+
+            try
+            {
+                _instruments.SessionDuration.Record(duration.TotalSeconds, SmtpServerInstruments.Port(scope.Port), SmtpServerInstruments.Outcome(outcome));
+            }
+            catch (Exception)
+            {
+            }
 
             if (scope.Activity is { } activity)
             {
@@ -98,17 +141,31 @@ namespace Nager.SmtpServerCore.Diagnostics
                     activity.SetTag("error.type", exception.GetType().FullName);
                 }
 
-                activity.Dispose();
+                Stop(activity);
             }
 
             switch (outcome)
             {
                 case Completed:
-                    LogSessionCompleted(context.SessionId, duration.TotalMilliseconds);
+                    try
+                    {
+                        LogSessionCompleted(context.SessionId, duration.TotalMilliseconds);
+                    }
+                    catch (Exception)
+                    {
+                    }
+
                     break;
 
                 case Cancelled:
-                    LogSessionCancelled(context.SessionId, duration.TotalMilliseconds);
+                    try
+                    {
+                        LogSessionCancelled(context.SessionId, duration.TotalMilliseconds);
+                    }
+                    catch (Exception)
+                    {
+                    }
+
                     break;
 
                 default:
@@ -122,57 +179,87 @@ namespace Nager.SmtpServerCore.Diagnostics
         /// </summary>
         internal void SessionFaulted(SmtpSessionContext context, Exception? exception)
         {
-            if (exception is IOException or SocketException)
+            try
             {
-                // the client went away, on the internet that is not worth more than a note
-                LogConnectionLost(context.SessionId, exception);
-                return;
-            }
+                if (exception is IOException or SocketException)
+                {
+                    // the client went away, on the internet that is not worth more than a note
+                    LogConnectionLost(context.SessionId, exception);
+                    return;
+                }
 
-            if (exception != null && ReferenceEquals(exception, context.HandshakeFault))
+                if (exception != null && ReferenceEquals(exception, context.HandshakeFault))
+                {
+                    // The TLS handshake failed: plain text on a port that speaks TLS, a protocol version that is not offered, a client
+                    // that does not trust the certificate. Every port scanner does that, it is nothing that the operator has to act on.
+                    LogHandshakeFailed(context.SessionId, exception);
+                    return;
+                }
+
+                LogSessionFaulted(context.SessionId, exception);
+            }
+            catch (Exception)
             {
-                // The TLS handshake failed: plain text on a port that speaks TLS, a protocol version that is not offered, a client
-                // that does not trust the certificate. Every port scanner does that, it is nothing that the operator has to act on.
-                LogHandshakeFailed(context.SessionId, exception);
-                return;
             }
-
-            LogSessionFaulted(context.SessionId, exception);
         }
 
         internal void ResponseException(SmtpSessionContext context, SmtpResponseException exception)
         {
             var replyCode = (int)exception.Response.ReplyCode;
 
-            _instruments.CommandErrors.Add(1, SmtpServerInstruments.StatusCode(replyCode));
-
-            if (exception.InnerException != null)
+            try
             {
-                // a service of the application failed, the client is only told that something went wrong
-                LogServiceFailed(context.SessionId, replyCode, exception.InnerException);
-                return;
+                _instruments.CommandErrors.Add(1, SmtpServerInstruments.StatusCode(replyCode));
+            }
+            catch (Exception)
+            {
             }
 
-            LogCommandRejected(context.SessionId, replyCode, SingleLine.Escape(exception.Response.Message));
+            try
+            {
+                if (exception.InnerException != null)
+                {
+                    // a service of the application failed, the client is only told that something went wrong
+                    LogServiceFailed(context.SessionId, replyCode, exception.InnerException);
+                    return;
+                }
+
+                LogCommandRejected(context.SessionId, replyCode, SingleLine.Escape(exception.Response.Message));
+            }
+            catch (Exception)
+            {
+            }
         }
 
         internal void Authenticated(SmtpSessionContext context, string method, string? user, bool? succeeded)
         {
             var outcome = succeeded switch { true => "success", false => "failure", null => "error" };
 
-            _instruments.Authentications.Add(1, SmtpServerInstruments.Outcome(outcome), new System.Collections.Generic.KeyValuePair<string, object?>("smtp.auth.mechanism", method));
+            try
+            {
+                _instruments.Authentications.Add(1, SmtpServerInstruments.Outcome(outcome), new System.Collections.Generic.KeyValuePair<string, object?>("smtp.auth.mechanism", method));
+            }
+            catch (Exception)
+            {
+            }
 
             // The name is what the client sent. With a line break in it, a client could write a log entry of its own choice,
             // e.g. the successful login of somebody else.
             user = SingleLine.Escape(user);
 
-            if (succeeded == true)
+            try
             {
-                LogAuthenticationSucceeded(context.SessionId, user, method);
+                if (succeeded == true)
+                {
+                    LogAuthenticationSucceeded(context.SessionId, user, method);
+                }
+                else if (succeeded == false)
+                {
+                    LogAuthenticationFailed(context.SessionId, user, method, GetEndPoint(context, EndpointListener.RemoteEndPointKey));
+                }
             }
-            else if (succeeded == false)
+            catch (Exception)
             {
-                LogAuthenticationFailed(context.SessionId, user, method, GetEndPoint(context, EndpointListener.RemoteEndPointKey));
             }
         }
 
@@ -181,14 +268,59 @@ namespace Nager.SmtpServerCore.Diagnostics
         /// </summary>
         internal static Activity? MessageStarted(SmtpSessionContext context)
         {
-            var activity = ActivitySource.StartActivity("SMTP DATA", ActivityKind.Server);
-            if (activity is { IsAllDataRequested: true })
+            var current = Activity.Current;
+
+            try
             {
-                activity.SetTag("smtp.session.id", context.SessionId.ToString());
-                activity.SetTag("smtp.message.recipients", context.Transaction.To.Count);
+                var activity = ActivitySource.StartActivity("SMTP DATA", ActivityKind.Server);
+                if (activity is { IsAllDataRequested: true })
+                {
+                    activity.SetTag("smtp.session.id", context.SessionId.ToString());
+                    activity.SetTag("smtp.message.recipients", context.Transaction.To.Count);
+                }
+
+                return activity;
+            }
+            catch (Exception)
+            {
+                // a listener failed when it was told about the activity: there is none, also not as the current one
+                Activity.Current = current;
+
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Ends the activity of a message, the client has been answered.
+        /// </summary>
+        internal static void MessageActivityEnded(Activity? activity)
+        {
+            if (activity != null)
+            {
+                Stop(activity);
+            }
+        }
+
+        /// <summary>
+        /// Stops an activity and tells whoever listens.
+        /// </summary>
+        static void Stop(Activity activity)
+        {
+            var parent = activity.Parent;
+
+            try
+            {
+                activity.Dispose();
+            }
+            catch (Exception)
+            {
             }
 
-            return activity;
+            if (ReferenceEquals(Activity.Current, activity))
+            {
+                // the activity is over also when a listener failed to hear of it, what follows is not a part of it
+                Activity.Current = parent;
+            }
         }
 
         /// <summary>
@@ -219,8 +351,21 @@ namespace Nager.SmtpServerCore.Diagnostics
         {
             var replyCode = (int)response.ReplyCode;
 
-            _instruments.Messages.Add(1, SmtpServerInstruments.StatusCode(replyCode));
-            _instruments.MessageSize.Record(size);
+            try
+            {
+                _instruments.Messages.Add(1, SmtpServerInstruments.StatusCode(replyCode));
+            }
+            catch (Exception)
+            {
+            }
+
+            try
+            {
+                _instruments.MessageSize.Record(size);
+            }
+            catch (Exception)
+            {
+            }
 
             if (activity != null)
             {
@@ -238,18 +383,71 @@ namespace Nager.SmtpServerCore.Diagnostics
                 }
             }
 
-            LogMessageStored(context.SessionId, size, context.Transaction.To.Count, replyCode);
+            try
+            {
+                // The store has answered and may have kept the message. A log that fails here must not keep the client from
+                // being told: it would send the message again.
+                LogMessageStored(context.SessionId, size, context.Transaction.To.Count, replyCode);
+            }
+            catch (Exception)
+            {
+            }
         }
 
-        internal void ServerListening(EndPoint endPoint, bool isSecure) => LogServerListening(endPoint, isSecure);
+        internal void ServerListening(EndPoint endPoint, bool isSecure)
+        {
+            try
+            {
+                LogServerListening(endPoint, isSecure);
+            }
+            catch (Exception)
+            {
+            }
+        }
 
-        internal void ServerStoppedListening() => LogServerStoppedListening();
+        internal void ServerStoppedListening()
+        {
+            try
+            {
+                LogServerStoppedListening();
+            }
+            catch (Exception)
+            {
+            }
+        }
 
-        internal void ServerStopped() => LogServerStopped();
+        internal void ServerStopped()
+        {
+            try
+            {
+                LogServerStopped();
+            }
+            catch (Exception)
+            {
+            }
+        }
 
-        internal void AcceptFailed(EndPoint endPoint, TimeSpan retryDelay, Exception exception) => LogAcceptFailed(endPoint, retryDelay.TotalMilliseconds, exception);
+        internal void AcceptFailed(EndPoint endPoint, TimeSpan retryDelay, Exception exception)
+        {
+            try
+            {
+                LogAcceptFailed(endPoint, retryDelay.TotalMilliseconds, exception);
+            }
+            catch (Exception)
+            {
+            }
+        }
 
-        internal void SessionServicesNotReleased(SmtpSessionContext context, Exception exception) => LogSessionServicesNotReleased(context.SessionId, exception);
+        internal void SessionServicesNotReleased(SmtpSessionContext context, Exception exception)
+        {
+            try
+            {
+                LogSessionServicesNotReleased(context.SessionId, exception);
+            }
+            catch (Exception)
+            {
+            }
+        }
 
         /// <summary>
         /// A handler of the application for an event of the server failed. Nobody waits for such a handler, the log is where its exception goes.
@@ -257,7 +455,16 @@ namespace Nager.SmtpServerCore.Diagnostics
         /// <param name="context">The session the event has been raised for.</param>
         /// <param name="eventName">The name of the event.</param>
         /// <param name="exception">The exception of the handler.</param>
-        internal void EventHandlerFailed(SmtpSessionContext context, string eventName, Exception exception) => LogEventHandlerFailed(context.SessionId, eventName, exception);
+        internal void EventHandlerFailed(SmtpSessionContext context, string eventName, Exception exception)
+        {
+            try
+            {
+                LogEventHandlerFailed(context.SessionId, eventName, exception);
+            }
+            catch (Exception)
+            {
+            }
+        }
 
         static EndPoint? GetEndPoint(SmtpSessionContext context, string key)
         {

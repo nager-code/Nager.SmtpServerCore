@@ -59,6 +59,54 @@ namespace Nager.SmtpServerCore.Tests.Helpers
     }
 
     /// <summary>
+    /// A log whose provider fails, as one does whose file cannot be written or that has been disposed with the host while the server
+    /// still stops. Microsoft.Extensions.Logging passes the exception of a provider on to whoever logs.
+    /// </summary>
+    internal sealed class FailingLoggerFactory : ILoggerFactory
+    {
+        readonly string? _failingEvent;
+
+        /// <param name="failingEvent">The name of the event that cannot be logged, null when nothing can be logged.</param>
+        public FailingLoggerFactory(string? failingEvent)
+        {
+            _failingEvent = failingEvent;
+        }
+
+        /// <summary>The names of the events that the server has tried to log.</summary>
+        public ConcurrentQueue<string> Events { get; } = new ConcurrentQueue<string>();
+
+        public ILogger CreateLogger(string categoryName) => new Logger(this);
+
+        public void AddProvider(ILoggerProvider provider) { }
+
+        public void Dispose() { }
+
+        sealed class Logger : ILogger
+        {
+            readonly FailingLoggerFactory _factory;
+
+            public Logger(FailingLoggerFactory factory)
+            {
+                _factory = factory;
+            }
+
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                _factory.Events.Enqueue(eventId.Name ?? string.Empty);
+
+                if (_factory._failingEvent == null || _factory._failingEvent == eventId.Name)
+                {
+                    throw new InvalidOperationException($"the log entry {eventId.Name} could not be written");
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// A meter factory of one test, with what has been reported to its meters. Every server of the process reports to
     /// the meter of the library, so a test that looked at that one would see the sessions of the other tests.
     /// </summary>
