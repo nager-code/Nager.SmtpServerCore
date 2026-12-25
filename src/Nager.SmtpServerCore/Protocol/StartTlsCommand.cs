@@ -2,6 +2,7 @@
 using Nager.SmtpServerCore.IO;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -27,6 +28,11 @@ namespace Nager.SmtpServerCore.Protocol
         };
 
         /// <summary>
+        /// 454, the reply of RFC 3207 for a server that cannot protect the connection at the moment.
+        /// </summary>
+        static readonly SmtpResponse TlsNotAvailable = new SmtpResponse(SmtpReplyCode.ClientNotPermitted, "TLS not available due to temporary reason");
+
+        /// <summary>
         /// Constructor.
         /// </summary>
         public StartTlsCommand() : base(Command) { }
@@ -42,17 +48,28 @@ namespace Nager.SmtpServerCore.Protocol
         {
             var session = context.SessionContext;
 
-            await session.Pipe.Output.WriteReplyAsync(SmtpResponse.ServiceReady, cancellationToken).ConfigureAwait(false);
-
             // STARTTLS is only accepted when the endpoint has a certificate
             var certificateFactory = session.EndpointDefinition.CertificateFactory
                 ?? throw new InvalidOperationException($"The endpoint {session.EndpointDefinition.Endpoint} has no certificate.");
 
-            var certificate = certificateFactory.GetServerCertificate(session);
+            X509Certificate certificate;
 
-            var protocols = session.EndpointDefinition.SupportedSslProtocols;
+            try
+            {
+                // The certificate comes first: a client that has been told to go ahead starts the handshake, and there is no way
+                // left to tell it that there is nothing to shake hands with.
+                certificate = certificateFactory.GetServerCertificate(session)
+                    ?? throw new InvalidOperationException("The certificate factory did not return a certificate.");
+            }
+            catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false && exception is SmtpResponseException == false)
+            {
+                // the session goes on without TLS, the client can try again later and the application is told why
+                throw new SmtpResponseException(TlsNotAvailable, exception);
+            }
 
-            await session.Pipe.UpgradeAsync(certificate, protocols, cancellationToken).ConfigureAwait(false);
+            await session.Pipe.Output.WriteReplyAsync(SmtpResponse.ServiceReady, cancellationToken).ConfigureAwait(false);
+
+            await session.UpgradeToTlsAsync(certificate, cancellationToken).ConfigureAwait(false);
 
             // nothing that has been negotiated over the unprotected connection is trusted any longer (RFC 3207 section 4.2),
             // somebody between the client and the server could have sent it

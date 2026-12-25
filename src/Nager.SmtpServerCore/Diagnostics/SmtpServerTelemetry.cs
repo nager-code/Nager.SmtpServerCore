@@ -129,6 +129,14 @@ namespace Nager.SmtpServerCore.Diagnostics
                 return;
             }
 
+            if (exception != null && ReferenceEquals(exception, context.HandshakeFault))
+            {
+                // The TLS handshake failed: plain text on a port that speaks TLS, a protocol version that is not offered, a client
+                // that does not trust the certificate. Every port scanner does that, it is nothing that the operator has to act on.
+                LogHandshakeFailed(context.SessionId, exception);
+                return;
+            }
+
             LogSessionFaulted(context.SessionId, exception);
         }
 
@@ -277,6 +285,9 @@ namespace Nager.SmtpServerCore.Diagnostics
 
         [LoggerMessage(15, LogLevel.Warning, "The services of session {SessionId} could not be released.", EventName = "SessionServicesNotReleased")]
         partial void LogSessionServicesNotReleased(Guid sessionId, Exception exception);
+
+        [LoggerMessage(16, LogLevel.Debug, "Session {SessionId}: the TLS handshake with the client failed.", EventName = "HandshakeFailed")]
+        partial void LogHandshakeFailed(Guid sessionId, Exception? exception);
 
         [LoggerMessage(20, LogLevel.Debug, "Session {SessionId}: a command has been answered with {ReplyCode} {Message}.", EventName = "CommandRejected")]
         partial void LogCommandRejected(Guid sessionId, int replyCode, string? message);

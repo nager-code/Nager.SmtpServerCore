@@ -67,9 +67,10 @@ namespace Nager.SmtpServerCore.Authentication
             {
                 await _session.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ContinueWithAuth, challenge), cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                // the connection failed, not the mechanism: the AUTH command passes the exception on as it is
+                // The connection failed, not the mechanism: the AUTH command passes the exception on as it is. A cancellation
+                // is the one of the session, or the mechanism's own: it gave up on the client, the connection is as it was.
                 ConnectionFault = exception;
 
                 throw;
@@ -100,7 +101,7 @@ namespace Nager.SmtpServerCore.Authentication
             {
                 throw new SmtpResponseException(SmtpSession.InputTimeout, true);
             }
-            catch (Exception exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 ConnectionFault = exception;
 

@@ -254,7 +254,8 @@ namespace Nager.SmtpServerCore
         }
 
         /// <summary>
-        /// Sets the timeout used when waiting for a command from the client.
+        /// Sets the timeout used when waiting for a command from the client. A client has the same time for the response to a challenge
+        /// of an authentication mechanism and for the TLS handshake.
         /// </summary>
         /// <param name="value">The timeout used when waiting for a command from the client, must be greater than zero. <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> disables the timeout.</param>
         /// <returns>An OptionsBuilder to continue building on.</returns>

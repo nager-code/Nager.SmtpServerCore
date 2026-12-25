@@ -57,6 +57,13 @@ namespace Nager.SmtpServerCore.IO
             catch
             {
                 sslStream.Dispose();
+
+                // The client has been told to start the handshake, or the endpoint speaks TLS only. Whatever the session writes now
+                // would arrive in plain text where a TLS record is expected, and nothing that arrives is a command: the session
+                // can only end. What it still writes, e.g. the farewell of a session that has been cancelled, goes nowhere.
+                Input = PipeReader.Create(Stream.Null);
+                Output = PipeWriter.Create(Stream.Null);
+
                 throw;
             }
 

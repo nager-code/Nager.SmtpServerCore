@@ -255,6 +255,39 @@ namespace Nager.SmtpServerCore.Tests
         }
 
         [Fact]
+        public async Task MechanismThatGivesUpOnTheClient_TellsTheClientToTryAgainLater()
+        {
+            using var logs = new TestLoggerFactory();
+
+            var mechanism = new DelegatingMechanism("XOTP", async (exchange, cancellationToken) =>
+            {
+                // the code of the second factor is only valid for a moment, the mechanism does not wait as long as the server would
+                using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                patience.CancelAfter(TimeSpan.FromMilliseconds(200));
+
+                var response = await exchange.ChallengeAsync(Convert.ToBase64String(Encoding.ASCII.GetBytes("code?")), patience.Token);
+
+                return response == "MTIzNDU2" ? AuthenticationMechanismResult.Succeeded("user") : AuthenticationMechanismResult.Failed("user");
+            });
+
+            await using var server = Start(options => options.AuthenticationMechanisms(mechanism), services => services.Add(logs));
+
+            using var client = await server.ConnectAndReadGreetingAsync();
+            await client.CommandAsync("EHLO client");
+
+            Assert.Equal("334 Y29kZT8=", await client.CommandAsync("AUTH XOTP"));
+
+            // The client does not answer. The cancellation is the one of the mechanism, not of the session and not the end of the
+            // connection: the session went on, the client is told and can start again.
+            Assert.StartsWith("454 temporary authentication failure", await client.ReadReplyAsync());
+            Assert.Equal("334 Y29kZT8=", await client.CommandAsync("AUTH XOTP"));
+            Assert.StartsWith("235 ", await client.CommandAsync("MTIzNDU2"));
+
+            Assert.True(server.Faults.IsEmpty, server.DescribeFaults());
+            Assert.IsAssignableFrom<OperationCanceledException>(Assert.Single(server.ResponseExceptions).InnerException);
+        }
+
+        [Fact]
         public async Task ClientThatGoesAwayDuringTheExchange_IsNotAFailureOfTheMechanism()
         {
             using var logs = new TestLoggerFactory();

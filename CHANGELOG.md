@@ -68,6 +68,11 @@
 
 ### Fixed
 
+- **Security:** nothing limited the time of a TLS handshake but the timeout of the session. With that one switched off (`SessionTimeout(Timeout.InfiniteTimeSpan)`), a client that sent nothing after `STARTTLS`, or after it connected to an endpoint that speaks TLS, kept its session and one of the `MaxConcurrentSessions` for good. The handshake has the `CommandWaitTimeout` now, a session that exceeds it ends with an `AuthenticationException`.
+- STARTTLS said `220` before it asked for the certificate. When the certificate factory failed, the client started a handshake that nobody answered and the session ended. The client gets `454 TLS not available due to temporary reason` and the session goes on.
+- A session that was cancelled during the handshake of STARTTLS wrote its `421` in plain text into the handshake of the client. After a handshake that did not succeed nothing is written any more.
+- An authentication mechanism that gave up on the client with a timeout of its own (a cancelled `ChallengeAsync`) ended the session as faulted and without a reply. It is a failure of the mechanism like any other: `454`, and the session goes on.
+- A client that fails the TLS handshake (plain text on a port that speaks TLS, a protocol version that is not offered) was logged as an error with a stack trace, on the internet that is most of the log. It is logged on the debug level as `HandshakeFailed`; `SessionFaulted` is raised as before.
 - **Security:** on an endpoint that requires authentication only MAIL asked whether the client has authenticated. A command of the application that starts a transaction (`NextState = WithinTransaction`) let a client that has not authenticated name recipients and send a message. RCPT and DATA refuse such a client with `530` as well.
 - **Security:** a user name with a control character in it (a NUL, a line break) is not passed to the user authenticator any more, the attempt fails with `535`. LOGIN passed on whatever the client had encoded, e.g. `admin\0@evil.example`.
 - The response to an authentication challenge was decoded by a decoder that skips white space and line breaks wherever they are, so `dXNl\ncg==` was read as `user`. A response consists of the characters of base64 only, as the response that is sent with the AUTH command always did.

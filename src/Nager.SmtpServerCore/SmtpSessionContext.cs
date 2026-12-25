@@ -4,6 +4,9 @@ using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Protocol;
 using System;
 using System.Collections.Generic;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Nager.SmtpServerCore
@@ -123,6 +126,44 @@ namespace Nager.SmtpServerCore
         /// client can neither start a mail transaction nor name a recipient nor send a message.
         /// </summary>
         internal bool IsAuthenticationMissing => EndpointDefinition.AuthenticationRequired && Authentication.IsAuthenticated == false;
+
+        /// <summary>
+        /// The exception that the TLS handshake with the client ended with. Clients fail a handshake all the time (plain text on a port
+        /// that speaks TLS, a protocol version that is not offered), which is no error of the server.
+        /// </summary>
+        internal Exception? HandshakeFault { get; private set; }
+
+        /// <summary>
+        /// Protects the connection with TLS. The client has as much time for the handshake as for a command.
+        /// </summary>
+        /// <param name="certificate">The certificate of the server.</param>
+        /// <param name="cancellationToken">The cancellation token of the session.</param>
+        /// <returns>A task that completes when the connection is protected.</returns>
+        /// <exception cref="AuthenticationException">The handshake failed, or the client did not complete it in time.</exception>
+        internal async Task UpgradeToTlsAsync(X509Certificate certificate, CancellationToken cancellationToken)
+        {
+            // Without a limit of its own the handshake could only be ended by the timeout of the session, which an endpoint can switch off:
+            // a client that connects and sends nothing would keep its session for good.
+            using var timeout = new CancellationTokenSource(ServerOptions.CommandWaitTimeout, TimeProvider);
+            using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
+
+            try
+            {
+                await Pipe.UpgradeAsync(certificate, EndpointDefinition.SupportedSslProtocols, cancellationTokenSource.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested && cancellationToken.IsCancellationRequested == false)
+            {
+                HandshakeFault = new AuthenticationException("The client did not complete the TLS handshake in time.", new TimeoutException());
+
+                throw HandshakeFault;
+            }
+            catch (AuthenticationException exception)
+            {
+                HandshakeFault = exception;
+
+                throw;
+            }
+        }
 
         /// <summary>
         /// Releases the services that have been created for the session.

@@ -178,7 +178,7 @@ namespace Nager.SmtpServerCore
 
             var serverCertificate = endpoint.CertificateFactory.GetServerCertificate(handle.SessionContext);
 
-            await handle.SessionContext.Pipe.UpgradeAsync(serverCertificate, endpoint.SupportedSslProtocols, cancellationToken).ConfigureAwait(false);
+            await handle.SessionContext.UpgradeToTlsAsync(serverCertificate, cancellationToken).ConfigureAwait(false);
         }
 
         internal Task WaitAsync()
