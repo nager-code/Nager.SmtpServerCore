@@ -21,6 +21,20 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!--
+      The public API of the package is compared with the last release whenever the project is built. A change that breaks an
+      application that uses the library fails the build, unless CompatibilitySuppressions.xml lists it: that file holds the
+      breaking changes that are intended, every one of them is in the changelog. To accept another one, add it to the changelog
+      and build the project with -p:ApiCompatGenerateSuppressionFile=true
+      After the release of a major version, set the baseline to that version and delete CompatibilitySuppressions.xml.
+    -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>12.2.0</PackageValidationBaselineVersion>
+    <!-- the version is set when a release is built, the version of the repository is always lower than the one of the last release -->
+    <NoWarn>$(NoWarn);CP0003</NoWarn>
+  </PropertyGroup>
+
   <ItemGroup>
     <None Include="..\..\LICENSE">
       <Pack>True</Pack>
