@@ -1,4 +1,5 @@
-﻿using Nager.SmtpServerCore.Protocol;
+﻿using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.Protocol;
 using System;
 using System.Collections.Generic;
 
@@ -41,10 +42,7 @@ namespace Nager.SmtpServerCore
 
             _setters.ForEach(setter => setter(serverOptions));
 
-            if (serverOptions.CommandList.Count > 0)
-            {
-                serverOptions.CommandRegistry = new SmtpCommandRegistry(serverOptions.CommandList);
-            }
+            serverOptions.CommandRegistry = new SmtpCommandRegistry(serverOptions.CommandList, serverOptions.AuthenticationMechanisms);
 
             return serverOptions;
         }
@@ -86,6 +84,38 @@ namespace Nager.SmtpServerCore
             ArgumentNullException.ThrowIfNull(definition);
 
             _setters.Add(options => options.CommandList.Add(definition));
+
+            return this;
+        }
+
+        /// <summary>
+        /// Sets the mechanisms that a client can authenticate with, in the order in which they are announced. Without this call
+        /// the server offers <see cref="AuthenticationMechanism.Plain"/> and <see cref="AuthenticationMechanism.Login"/>.
+        /// </summary>
+        /// <param name="mechanisms">The mechanisms, e.g. only <see cref="AuthenticationMechanism.Plain"/>, or the two of the server
+        /// and one of the application. Without a mechanism no client can authenticate.</param>
+        /// <returns>A OptionsBuilder to continue building on.</returns>
+        /// <exception cref="ArgumentException">Two mechanisms have the same name.</exception>
+        public SmtpServerOptionsBuilder AuthenticationMechanisms(params AuthenticationMechanism[] mechanisms)
+        {
+            ArgumentNullException.ThrowIfNull(mechanisms);
+
+            var names = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var mechanism in mechanisms)
+            {
+                ArgumentNullException.ThrowIfNull(mechanism);
+
+                if (names.Add(mechanism.Name) == false)
+                {
+                    throw new ArgumentException($"The authentication mechanism {mechanism.Name} is given twice.", nameof(mechanisms));
+                }
+            }
+
+            // the array of the caller can change afterwards
+            AuthenticationMechanism[] copy = [.. mechanisms];
+
+            _setters.Add(options => options.AuthenticationMechanisms = copy);
 
             return this;
         }

@@ -1,4 +1,5 @@
-﻿using Nager.SmtpServerCore.Mail;
+﻿using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.Mail;
 using System.Collections.Generic;
 
 namespace Nager.SmtpServerCore.Protocol
@@ -70,9 +71,9 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Create a AUTH command.
         /// </summary>
-        /// <param name="method">The authentication method.</param>
+        /// <param name="mechanism">The authentication mechanism that the client chose.</param>
         /// <param name="parameter">The authentication parameter.</param>
         /// <returns>The AUTH command.</returns>
-        SmtpCommand CreateAuth(AuthenticationMethod method, string? parameter);
+        SmtpCommand CreateAuth(AuthenticationMechanism mechanism, string? parameter);
     }
 }

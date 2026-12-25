@@ -97,10 +97,18 @@ namespace Nager.SmtpServerCore.Protocol
                 yield return $"SIZE {session.ServerOptions.MaxMessageSizeOptions.Length}";
             }
 
-            // authentication is only offered when there is somebody to verify the credentials
-            if (session.HasUserAuthenticator && (session.IsSecure || session.EndpointDefinition.AllowUnsecureAuthentication))
+            if (session.IsSecure || session.EndpointDefinition.AllowUnsecureAuthentication)
             {
-                yield return "AUTH PLAIN LOGIN";
+                // a mechanism that verifies a password is only offered when there is somebody to verify it
+                var mechanisms = session.ServerOptions.AuthenticationMechanisms
+                    .Where(mechanism => mechanism.RequiresUserAuthenticator == false || session.HasUserAuthenticator)
+                    .Select(mechanism => mechanism.Name)
+                    .ToList();
+
+                if (mechanisms.Count > 0)
+                {
+                    yield return $"AUTH {string.Join(' ', mechanisms)}";
+                }
             }
 
             // the extensions that the application has added with its commands

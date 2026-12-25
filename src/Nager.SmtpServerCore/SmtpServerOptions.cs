@@ -1,4 +1,5 @@
-﻿using Nager.SmtpServerCore.Protocol;
+﻿using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.Protocol;
 using System;
 using System.Collections.Generic;
 
@@ -59,6 +60,11 @@ namespace Nager.SmtpServerCore
         public IReadOnlyList<SmtpCommandDefinition> Commands => CommandList;
 
         internal List<SmtpCommandDefinition> CommandList { get; } = new List<SmtpCommandDefinition>();
+
+        /// <summary>
+        /// Gets the mechanisms that a client can authenticate with, in the order in which they are announced.
+        /// </summary>
+        public IReadOnlyList<AuthenticationMechanism> AuthenticationMechanisms { get; internal set; } = [AuthenticationMechanism.Plain, AuthenticationMechanism.Login];
 
         /// <summary>
         /// The commands of SMTP and the commands of the application, for the parser and the state machine of a session.

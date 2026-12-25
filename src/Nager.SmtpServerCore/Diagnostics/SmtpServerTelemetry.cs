@@ -147,7 +147,7 @@ namespace Nager.SmtpServerCore.Diagnostics
             LogCommandRejected(context.SessionId, replyCode, exception.Response.Message);
         }
 
-        internal void Authenticated(SmtpSessionContext context, string method, string user, bool? succeeded)
+        internal void Authenticated(SmtpSessionContext context, string method, string? user, bool? succeeded)
         {
             var outcome = succeeded switch { true => "success", false => "failure", null => "error" };
 
@@ -256,10 +256,10 @@ namespace Nager.SmtpServerCore.Diagnostics
         partial void LogServiceFailed(Guid sessionId, int replyCode, Exception exception);
 
         [LoggerMessage(30, LogLevel.Debug, "Session {SessionId}: {User} authenticated with {Method}.", EventName = "AuthenticationSucceeded")]
-        partial void LogAuthenticationSucceeded(Guid sessionId, string user, string method);
+        partial void LogAuthenticationSucceeded(Guid sessionId, string? user, string method);
 
         [LoggerMessage(31, LogLevel.Information, "Session {SessionId}: the authentication of {User} with {Method} failed, the client is {RemoteEndPoint}.", EventName = "AuthenticationFailed")]
-        partial void LogAuthenticationFailed(Guid sessionId, string user, string method, EndPoint? remoteEndPoint);
+        partial void LogAuthenticationFailed(Guid sessionId, string? user, string method, EndPoint? remoteEndPoint);
 
         [LoggerMessage(40, LogLevel.Debug, "Session {SessionId}: a message of {Size} bytes for {Recipients} recipient(s) has been answered with {ReplyCode}.", EventName = "MessageStored")]
         partial void LogMessageStored(Guid sessionId, long size, int recipients, int replyCode);

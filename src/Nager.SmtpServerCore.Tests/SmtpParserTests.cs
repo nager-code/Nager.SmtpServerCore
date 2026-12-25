@@ -1,4 +1,5 @@
-﻿using Nager.SmtpServerCore.IO;
+﻿using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Protocol;
 using System;
@@ -169,7 +170,7 @@ namespace Nager.SmtpServerCore.Tests
             // assert
             Assert.True(result);
             Assert.True(command is AuthCommand);
-            Assert.Equal(AuthenticationMethod.Plain, ((AuthCommand)command).Method);
+            Assert.Same(AuthenticationMechanism.Plain, ((AuthCommand)command).Mechanism);
             Assert.Equal("Y2Fpbi5vc3VsbGl2YW5AZ21haWwuY29t", ((AuthCommand)command).Parameter);
         }
 
@@ -182,22 +183,22 @@ namespace Nager.SmtpServerCore.Tests
             // assert
             Assert.True(result);
             Assert.True(command is AuthCommand);
-            Assert.Equal(AuthenticationMethod.Login, ((AuthCommand)command).Method);
+            Assert.Same(AuthenticationMechanism.Login, ((AuthCommand)command).Mechanism);
             Assert.Equal("Y2Fpbi5vc3VsbGl2YW5AZ21haWwuY29t", ((AuthCommand)command).Parameter);
         }
 
         [Theory]
-        [InlineData("AUTH LOGIN", AuthenticationMethod.Login)]
-        [InlineData("auth plain", AuthenticationMethod.Plain)]
-        [InlineData("AUTH LOGIN ", AuthenticationMethod.Login)]
-        public void CanMakeAuthWithoutResponse(string input, AuthenticationMethod method)
+        [InlineData("AUTH LOGIN", "LOGIN")]
+        [InlineData("auth plain", "PLAIN")]
+        [InlineData("AUTH LOGIN ", "LOGIN")]
+        public void CanMakeAuthWithoutResponse(string input, string mechanism)
         {
             // act
             var result = TryMake(input, out var command, out _);
 
             // assert
             Assert.True(result);
-            Assert.Equal(method, ((AuthCommand)command).Method);
+            Assert.Equal(mechanism, ((AuthCommand)command).Mechanism.Name);
             Assert.Null(((AuthCommand)command).Parameter);
         }
 
@@ -352,7 +353,7 @@ namespace Nager.SmtpServerCore.Tests
                     EhloCommand ehlo => $"EHLO {ehlo.DomainOrAddress}",
                     MailCommand mail => $"MAIL {mail.Address.User} {mail.Address.Host} {string.Join(",", mail.Parameters)}",
                     RcptCommand rcpt => $"RCPT {rcpt.Address.User} {rcpt.Address.Host}",
-                    AuthCommand auth => $"AUTH {auth.Method} {auth.Parameter}",
+                    AuthCommand auth => $"AUTH {auth.Mechanism.Name} {auth.Parameter}",
                     _ => $"{result} {command?.Name} {errorResponse?.ReplyCode} {errorResponse?.Message}",
                 };
             }

@@ -213,6 +213,50 @@ A definition can also name the state that follows the command (`NextState`), a c
 and the keyword that announces an extension in the reply to EHLO (`EhloKeyword`).
 A command of the server itself is replaced or wrapped with an `ISmtpCommandFactory`.
 
+### Adding a way to authenticate
+
+A client authenticates with PLAIN or LOGIN, the `IUserAuthenticator` verifies the user and the password. Another mechanism, e.g. a token instead of
+a password, derives from `AuthenticationMechanism`. It conducts the exchange with the client. The AUTH command counts the failed attempts,
+replies to the client and reports the outcome, for every mechanism the same way.
+
+```cs
+public sealed class XOAuth2Mechanism : AuthenticationMechanism
+{
+    readonly ITokenValidator _tokens;
+
+    public XOAuth2Mechanism(ITokenValidator tokens) : base("XOAUTH2")
+    {
+        _tokens = tokens;
+    }
+
+    public override async Task<AuthenticationMechanismResult> AuthenticateAsync(AuthenticationExchange exchange, CancellationToken cancellationToken)
+    {
+        // the client sends its response with the command, or it is asked for it
+        var response = exchange.InitialResponse ?? await exchange.ChallengeAsync(string.Empty, cancellationToken);
+
+        if (AuthenticationExchange.TryDecodeBase64(response, out var text) == false || TryRead(text, out var user, out var token) == false)
+        {
+            return AuthenticationMechanismResult.Invalid; // 501, not a failed attempt
+        }
+
+        return await _tokens.IsValidAsync(user, token, cancellationToken)
+            ? AuthenticationMechanismResult.Succeeded(user)
+            : AuthenticationMechanismResult.Failed(user); // 535, counts as a failed attempt
+    }
+}
+```
+
+```cs
+var options = new SmtpServerOptionsBuilder()
+    .ServerName("localhost")
+    .Port(587)
+    .AuthenticationMechanisms(AuthenticationMechanism.Plain, AuthenticationMechanism.Login, new XOAuth2Mechanism(tokens))
+    .Build();
+```
+
+The same call switches a mechanism off: `.AuthenticationMechanisms(AuthenticationMechanism.Plain)` offers PLAIN only.
+An exception of a mechanism means that the credentials could not be verified: the client is told to try again later (`454`) and the attempt does not count.
+
 ## 📈 Logging, metrics and tracing
 
 The server reports through the interfaces of .NET, so it shows up in OpenTelemetry and in every other tool that reads them.

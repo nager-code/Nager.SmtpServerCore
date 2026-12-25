@@ -2,7 +2,7 @@
 using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
 using System;
-using System.Buffers;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Threading;
@@ -13,6 +13,10 @@ namespace Nager.SmtpServerCore.Protocol
     /// <summary>
     /// Auth Command
     /// </summary>
+    /// <remarks>
+    /// The command does what is the same for every way to authenticate: it counts the failed attempts, replies to the client and reports
+    /// the outcome. The exchange of the credentials is the work of the <see cref="AuthenticationMechanism"/> that the client chose.
+    /// </remarks>
     public sealed class AuthCommand : SmtpCommand
     {
         /// <summary>
@@ -21,16 +25,6 @@ namespace Nager.SmtpServerCore.Protocol
         public const string Command = "AUTH";
 
         static readonly SmtpResponse UnrecognizedAuthenticationType = new SmtpResponse(SmtpReplyCode.CommandParameterNotImplemented, "unrecognized authentication type");
-
-        /// <summary>
-        /// The name of the command, how its line is read and the states of a session that it is accepted in.
-        /// </summary>
-        internal static readonly SmtpCommandDefinition Definition = new SmtpCommandDefinition(Command, SmtpSessionStates.WaitingForMail, TryMake)
-        {
-            // the credentials are only sent over a connection that is encrypted, unless the endpoint allows it, and a client authenticates once
-            CanExecute = context => (context.IsSecure || context.EndpointDefinition.AllowUnsecureAuthentication) && context.Authentication.IsAuthenticated == false,
-        };
-
         static readonly SmtpResponse InvalidAuthenticationData = new SmtpResponse(SmtpReplyCode.SyntaxError, "the authentication data is not valid");
         static readonly SmtpResponse TooManyAuthenticationAttempts = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "too many failed authentication attempts");
         static readonly SmtpResponse TemporaryAuthenticationFailure = new SmtpResponse(SmtpReplyCode.ClientNotPermitted, "temporary authentication failure");
@@ -38,12 +32,38 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// Constructor.
         /// </summary>
-        /// <param name="method">The authentication method.</param>
-        /// <param name="parameter">The authentication parameter.</param>
-        public AuthCommand(AuthenticationMethod method, string? parameter) : base(Command)
+        /// <param name="mechanism">The authentication mechanism that the client chose.</param>
+        /// <param name="parameter">The response that the client sent with the command, null if it sent none.</param>
+        public AuthCommand(AuthenticationMechanism mechanism, string? parameter) : base(Command)
         {
-            Method = method;
+            ArgumentNullException.ThrowIfNull(mechanism);
+
+            Mechanism = mechanism;
             Parameter = parameter;
+        }
+
+        /// <summary>
+        /// The authentication mechanism that the client chose.
+        /// </summary>
+        public AuthenticationMechanism Mechanism { get; }
+
+        /// <summary>
+        /// The authentication parameter.
+        /// </summary>
+        public string? Parameter { get; }
+
+        /// <summary>
+        /// The name of the command, how its line is read and the states of a session that it is accepted in.
+        /// </summary>
+        /// <param name="mechanisms">The mechanisms that the server offers, a client that names another one is told so.</param>
+        /// <returns>The definition of the command for a server with these mechanisms.</returns>
+        internal static SmtpCommandDefinition CreateDefinition(IReadOnlyList<AuthenticationMechanism> mechanisms)
+        {
+            return new SmtpCommandDefinition(Command, SmtpSessionStates.WaitingForMail, new Parser(mechanisms).TryMake)
+            {
+                // the credentials are only sent over a connection that is encrypted, unless the endpoint allows it, and a client authenticates once
+                CanExecute = context => (context.IsSecure || context.EndpointDefinition.AllowUnsecureAuthentication) && context.Authentication.IsAuthenticated == false,
+            };
         }
 
         /// <summary>
@@ -59,25 +79,22 @@ namespace Nager.SmtpServerCore.Protocol
 
             session.Authentication = AuthenticationContext.Unauthenticated;
 
-            if (session.HasUserAuthenticator == false)
+            if (Mechanism.RequiresUserAuthenticator && session.HasUserAuthenticator == false)
             {
+                // there is nobody who could verify a password
                 await session.Pipe.Output.WriteReplyAsync(SmtpResponse.CommandNotImplemented, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
-            var credentials = Method == AuthenticationMethod.Login
-                ? await ReadLoginCredentialsAsync(session, cancellationToken).ConfigureAwait(false)
-                : await ReadPlainCredentialsAsync(session, cancellationToken).ConfigureAwait(false);
+            var result = await AuthenticateAsync(session, cancellationToken).ConfigureAwait(false);
 
-            if (credentials == null)
+            if (result.IsInvalid)
             {
                 await session.Pipe.Output.WriteReplyAsync(InvalidAuthenticationData, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
-            var (user, password) = credentials.Value;
-
-            if (await AuthenticateAsync(session, user, password, cancellationToken).ConfigureAwait(false) == false)
+            if (result.IsAuthenticated == false)
             {
                 var remaining = session.ServerOptions.MaxAuthenticationAttempts - ++session.AuthenticationAttempts;
                 var response = new SmtpResponse(SmtpReplyCode.AuthenticationFailed, $"authentication failed, {remaining} attempt(s) remaining.");
@@ -95,37 +112,38 @@ namespace Nager.SmtpServerCore.Protocol
 
             await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationSuccessful, cancellationToken).ConfigureAwait(false);
 
-            session.Authentication = new AuthenticationContext(user);
+            // a mechanism can only succeed with a user
+            session.Authentication = new AuthenticationContext(result.User!);
             session.RaiseSessionAuthenticated();
 
             return true;
         }
 
         /// <summary>
-        /// Checks the credentials with the user authenticator of the application.
+        /// Lets the mechanism conduct its exchange with the client and reports how it ended.
         /// </summary>
-        /// <param name="context">The execution context to operate on.</param>
-        /// <param name="user">The name of the user.</param>
-        /// <param name="password">The password of the user.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>true if the credentials are valid, false if not.</returns>
-        async Task<bool> AuthenticateAsync(SmtpSessionContext context, string user, string password, CancellationToken cancellationToken)
+        async Task<AuthenticationMechanismResult> AuthenticateAsync(SmtpSessionContext session, CancellationToken cancellationToken)
         {
-            var method = Method == AuthenticationMethod.Login ? "LOGIN" : "PLAIN";
+            var exchange = new AuthenticationExchange(session, Parameter);
 
             try
             {
-                var userAuthenticator = context.Services.UserAuthenticator ?? throw new InvalidOperationException("The user authenticator is not available.");
+                var result = await Mechanism.AuthenticateAsync(exchange, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException($"The authentication mechanism {Mechanism.Name} did not return a result.");
 
-                var authenticated = await userAuthenticator.AuthenticateAsync(context, user, password, cancellationToken).ConfigureAwait(false);
+                if (result.IsInvalid == false)
+                {
+                    session.Telemetry.Authenticated(session, Mechanism.Name, result.User, result.IsAuthenticated);
+                }
 
-                context.Telemetry.Authenticated(context, method, user, authenticated);
-
-                return authenticated;
+                return result;
             }
-            catch (Exception exception) when (exception.IsCancellationOf(cancellationToken) == false && exception is SmtpResponseException == false)
+            catch (Exception exception) when (
+                ReferenceEquals(exception, exchange.ConnectionFault) == false
+                && exception.IsCancellationOf(cancellationToken) == false
+                && exception is SmtpResponseException == false)
             {
-                context.Telemetry.Authenticated(context, method, user, null);
+                session.Telemetry.Authenticated(session, Mechanism.Name, exchange.User, null);
 
                 // the credentials could not be checked (e.g. the user directory is not available),
                 // that is not the fault of the client and does not count as a failed attempt
@@ -134,211 +152,80 @@ namespace Nager.SmtpServerCore.Protocol
         }
 
         /// <summary>
-        /// Reads the credentials of the PLAIN mechanism (RFC 4616): [authzid] NUL authcid NUL passwd
+        /// Reads the line of the command for a server with the given mechanisms.
         /// </summary>
-        /// <param name="context">The execution context to operate on.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>The credentials, null if the client did not send valid credentials.</returns>
-        async Task<(string User, string Password)?> ReadPlainCredentialsAsync(SmtpSessionContext context, CancellationToken cancellationToken)
+        sealed class Parser
         {
-            var authentication = Parameter;
+            readonly IReadOnlyList<AuthenticationMechanism> _mechanisms;
 
-            if (string.IsNullOrWhiteSpace(authentication))
+            internal Parser(IReadOnlyList<AuthenticationMechanism> mechanisms)
             {
-                authentication = await ChallengeAsync(context, " ", cancellationToken).ConfigureAwait(false);
+                _mechanisms = mechanisms;
             }
 
-            if (TryDecodeBase64(authentication, out var message) == false)
+            /// <summary>
+            /// Reads the command from its line: "AUTH" SP mechanism [SP initial-response]
+            /// </summary>
+            internal bool TryMake(ReadOnlySpan<byte> line, int position, ISmtpCommandFactory commandFactory, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
             {
-                return null;
-            }
+                command = null;
 
-            var parts = message.Split('\0');
+                SmtpSyntax.SkipWhiteSpace(line, ref position);
 
-            if (parts.Length != 3)
-            {
-                return null;
-            }
+                if (position == line.Length)
+                {
+                    errorResponse = SmtpResponse.SyntaxError;
 
-            // the user authenticator is not told on whose behalf the user wants to act,
-            // the login is only accepted when the user acts for themselves
-            if (parts[0].Length > 0 && parts[0] != parts[1])
-            {
-                return null;
-            }
+                    return false;
+                }
 
-            return (parts[1], parts[2]);
-        }
+                var mechanism = Find(SmtpSyntax.ReadToWhiteSpace(line, ref position));
 
-        /// <summary>
-        /// Reads the credentials of the LOGIN mechanism.
-        /// </summary>
-        /// <param name="context">The execution context to operate on.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>The credentials, null if the client did not send valid credentials.</returns>
-        async Task<(string User, string Password)?> ReadLoginCredentialsAsync(SmtpSessionContext context, CancellationToken cancellationToken)
-        {
-            var encodedUser = Parameter;
+                if (mechanism == null)
+                {
+                    errorResponse = UnrecognizedAuthenticationType;
 
-            if (string.IsNullOrWhiteSpace(encodedUser))
-            {
-                //Username = VXNlcm5hbWU6 (base64)
-                encodedUser = await ChallengeAsync(context, "VXNlcm5hbWU6", cancellationToken).ConfigureAwait(false);
-            }
+                    return false;
+                }
 
-            if (TryDecodeBase64(encodedUser, out var user) == false)
-            {
-                return null;
-            }
+                SmtpSyntax.SkipWhiteSpace(line, ref position);
 
-            //Password = UGFzc3dvcmQ6 (base64)
-            var encodedPassword = await ChallengeAsync(context, "UGFzc3dvcmQ6", cancellationToken).ConfigureAwait(false);
+                if (position == line.Length)
+                {
+                    command = commandFactory.CreateAuth(mechanism, null);
+                    errorResponse = null;
 
-            if (TryDecodeBase64(encodedPassword, out var password) == false)
-            {
-                return null;
-            }
+                    return true;
+                }
 
-            return (user, password);
-        }
+                var start = position;
 
-        /// <summary>
-        /// Sends a challenge to the client and reads its response.
-        /// </summary>
-        /// <param name="context">The execution context to operate on.</param>
-        /// <param name="challenge">The challenge to send.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>The line that the client sent, null if the connection has been closed.</returns>
-        static async Task<string?> ChallengeAsync(SmtpSessionContext context, string challenge, CancellationToken cancellationToken)
-        {
-            await context.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.ContinueWithAuth, challenge), cancellationToken).ConfigureAwait(false);
+                // nothing follows the response
+                if (SmtpSyntax.TryReadBase64(line, ref position) == false || SmtpSyntax.IsEnd(line, position) == false)
+                {
+                    errorResponse = SmtpResponse.SyntaxError;
 
-            // the client has as much time for its response as for a command
-            using var timeout = new CancellationTokenSource(context.ServerOptions.CommandWaitTimeout, context.TimeProvider);
-            using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
+                    return false;
+                }
 
-            try
-            {
-                string? line = null;
-
-                await context.Pipe.Input.ReadLineAsync(
-                    buffer =>
-                    {
-                        line = Encoding.ASCII.GetString(buffer.ToArray());
-
-                        return Task.CompletedTask;
-                    },
-                    context.ServerOptions.MaxMessageSizeOptions,
-                    context.ServerOptions.MaxLineLength,
-                    cancellationTokenSource.Token).ConfigureAwait(false);
-
-                return line;
-            }
-            catch (OperationCanceledException) when (timeout.IsCancellationRequested && cancellationToken.IsCancellationRequested == false)
-            {
-                throw new SmtpResponseException(SmtpSession.InputTimeout, true);
-            }
-        }
-
-        /// <summary>
-        /// Decodes a Base64 encoded value that the client sent.
-        /// </summary>
-        /// <param name="base64">The Base64 encoded value, an empty string stands for an empty value.</param>
-        /// <param name="value">The decoded value.</param>
-        /// <returns>true if the value could be decoded, false if it is not valid Base64, e.g. the * that a client sends to cancel the authentication.</returns>
-        static bool TryDecodeBase64(string? base64, out string value)
-        {
-            value = string.Empty;
-
-            if (base64 == null)
-            {
-                return false;
-            }
-
-            base64 = base64.Trim();
-
-            // the decoded value is never longer than its Base64 encoding, a long line must not exhaust the stack
-            Span<byte> buffer = base64.Length <= 1024 ? stackalloc byte[base64.Length] : new byte[base64.Length];
-
-            if (Convert.TryFromBase64String(base64, buffer, out var bytesWritten) == false)
-            {
-                return false;
-            }
-
-            value = Encoding.UTF8.GetString(buffer.Slice(0, bytesWritten));
-
-            return true;
-        }
-
-        /// <summary>
-        /// The authentication method.
-        /// </summary>
-        public AuthenticationMethod Method { get; }
-
-        /// <summary>
-        /// The authentication parameter.
-        /// </summary>
-        public string? Parameter { get; }
-
-        /// <summary>
-        /// Reads the command from its line: "AUTH" SP mechanism [SP initial-response]
-        /// </summary>
-        static bool TryMake(ReadOnlySpan<byte> line, int position, ISmtpCommandFactory commandFactory, [NotNullWhen(true)] out SmtpCommand? command, [NotNullWhen(false)] out SmtpResponse? errorResponse)
-        {
-            command = null;
-
-            SmtpSyntax.SkipWhiteSpace(line, ref position);
-
-            if (position == line.Length)
-            {
-                errorResponse = SmtpResponse.SyntaxError;
-
-                return false;
-            }
-
-            var name = SmtpSyntax.ReadToWhiteSpace(line, ref position);
-
-            AuthenticationMethod method;
-
-            if (SmtpSyntax.IsWord(name, "LOGIN"u8))
-            {
-                method = AuthenticationMethod.Login;
-            }
-            else if (SmtpSyntax.IsWord(name, "PLAIN"u8))
-            {
-                method = AuthenticationMethod.Plain;
-            }
-            else
-            {
-                errorResponse = UnrecognizedAuthenticationType;
-
-                return false;
-            }
-
-            SmtpSyntax.SkipWhiteSpace(line, ref position);
-
-            if (position == line.Length)
-            {
-                command = commandFactory.CreateAuth(method, null);
+                command = commandFactory.CreateAuth(mechanism, Encoding.ASCII.GetString(line.Slice(start, position - start)));
                 errorResponse = null;
 
                 return true;
             }
 
-            var start = position;
-
-            // nothing follows the response
-            if (SmtpSyntax.TryReadBase64(line, ref position) == false || SmtpSyntax.IsEnd(line, position) == false)
+            AuthenticationMechanism? Find(ReadOnlySpan<byte> name)
             {
-                errorResponse = SmtpResponse.SyntaxError;
+                foreach (var mechanism in _mechanisms)
+                {
+                    if (mechanism.IsNamed(name))
+                    {
+                        return mechanism;
+                    }
+                }
 
-                return false;
+                return null;
             }
-
-            command = commandFactory.CreateAuth(method, Encoding.ASCII.GetString(line.Slice(start, position - start)));
-            errorResponse = null;
-
-            return true;
         }
     }
 }

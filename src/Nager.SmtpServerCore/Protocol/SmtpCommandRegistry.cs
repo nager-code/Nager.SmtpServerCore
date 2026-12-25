@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Nager.SmtpServerCore.Authentication;
+using System;
 using System.Collections.Generic;
 
 namespace Nager.SmtpServerCore.Protocol
@@ -12,7 +13,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <summary>
         /// The commands of SMTP without a command of an application.
         /// </summary>
-        internal static readonly SmtpCommandRegistry Default = new SmtpCommandRegistry([]);
+        internal static readonly SmtpCommandRegistry Default = new SmtpCommandRegistry([], [AuthenticationMechanism.Plain, AuthenticationMechanism.Login]);
 
         readonly SmtpCommandDefinition[] _definitions;
         readonly SmtpCommandDefinition[] _byFrequency;
@@ -22,9 +23,13 @@ namespace Nager.SmtpServerCore.Protocol
         /// Constructor.
         /// </summary>
         /// <param name="custom">The commands that the application has added.</param>
+        /// <param name="mechanisms">The authentication mechanisms that the server offers.</param>
         /// <exception cref="ArgumentException">A command has the name of another command.</exception>
-        internal SmtpCommandRegistry(IReadOnlyCollection<SmtpCommandDefinition> custom)
+        internal SmtpCommandRegistry(IReadOnlyCollection<SmtpCommandDefinition> custom, IReadOnlyList<AuthenticationMechanism> mechanisms)
         {
+            // AUTH reads the name of a mechanism, the server tells a client at once that it does not have the one it named
+            var auth = AuthCommand.CreateDefinition(mechanisms);
+
             // the order in which the commands are named to a client that sent a command at the wrong time
             _definitions =
             [
@@ -32,7 +37,7 @@ namespace Nager.SmtpServerCore.Protocol
                 RsetCommand.Definition,
                 QuitCommand.Definition,
                 StartTlsCommand.Definition,
-                AuthCommand.Definition,
+                auth,
                 HeloCommand.Definition,
                 EhloCommand.Definition,
                 MailCommand.Definition,
@@ -53,7 +58,7 @@ namespace Nager.SmtpServerCore.Protocol
                 RsetCommand.Definition,
                 NoopCommand.Definition,
                 StartTlsCommand.Definition,
-                AuthCommand.Definition,
+                auth,
                 .. custom,
             ];
 

@@ -1,4 +1,5 @@
-﻿using Nager.SmtpServerCore.ComponentModel;
+﻿using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Protocol;
@@ -32,7 +33,7 @@ namespace Nager.SmtpServerCore.Tests
         static SmtpCommand Noop => new NoopCommand();
         static SmtpCommand Quit => new QuitCommand();
         static SmtpCommand StartTls => new StartTlsCommand();
-        static SmtpCommand Auth => new AuthCommand(AuthenticationMethod.Plain, null);
+        static SmtpCommand Auth => new AuthCommand(AuthenticationMechanism.Plain, null);
 
         static (SmtpStateMachine StateMachine, SmtpSessionContext Context) Create(bool isSecure = false, bool allowUnsecureAuthentication = false, bool withCertificate = false)
         {

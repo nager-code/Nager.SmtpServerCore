@@ -1,4 +1,5 @@
-﻿using Nager.SmtpServerCore.ComponentModel;
+﻿using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Protocol;
 using Nager.SmtpServerCore.Tests.Helpers;
@@ -59,7 +60,7 @@ namespace Nager.SmtpServerCore.Tests
 
             var smtpSessionContext = this.GetSmtpSessionContextWithoutUserAuthenticator();
 
-            var authCommand = new AuthCommand(AuthenticationMethod.Login, "myuser");
+            var authCommand = new AuthCommand(AuthenticationMechanism.Login, "myuser");
             var successful = await authCommand.ExecuteAsync(smtpSessionContext.CommandContext, CancellationToken.None);
 
             Assert.False(successful);
@@ -72,7 +73,7 @@ namespace Nager.SmtpServerCore.Tests
 
             var smtpSessionContext = this.GetSmtpSessionContextWithUserAuthenticator();
 
-            var authCommand = new AuthCommand(AuthenticationMethod.Login, "myuser");
+            var authCommand = new AuthCommand(AuthenticationMechanism.Login, "myuser");
             var successful = await authCommand.ExecuteAsync(smtpSessionContext.CommandContext, CancellationToken.None);
 
             Assert.False(successful);
@@ -83,7 +84,7 @@ namespace Nager.SmtpServerCore.Tests
         {
             var smtpSessionContext = this.GetSmtpSessionContextWithUserAuthenticator();
 
-            var authCommand = new AuthCommand(AuthenticationMethod.Plain, "dGVzdAB0ZXN0ADEyMzQ=");
+            var authCommand = new AuthCommand(AuthenticationMechanism.Plain, "dGVzdAB0ZXN0ADEyMzQ=");
             var successful = await authCommand.ExecuteAsync(smtpSessionContext.CommandContext, CancellationToken.None);
 
             Assert.True(successful);

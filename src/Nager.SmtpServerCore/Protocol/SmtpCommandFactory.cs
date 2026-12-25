@@ -1,4 +1,5 @@
-﻿using Nager.SmtpServerCore.Mail;
+﻿using Nager.SmtpServerCore.Authentication;
+using Nager.SmtpServerCore.Mail;
 using System.Collections.Generic;
 
 namespace Nager.SmtpServerCore.Protocol
@@ -63,9 +64,9 @@ namespace Nager.SmtpServerCore.Protocol
         }
 
         /// <inheritdoc />
-        public virtual SmtpCommand CreateAuth(AuthenticationMethod method, string? parameter)
+        public virtual SmtpCommand CreateAuth(AuthenticationMechanism mechanism, string? parameter)
         {
-            return new AuthCommand(method, parameter);
+            return new AuthCommand(mechanism, parameter);
         }
     }
 }

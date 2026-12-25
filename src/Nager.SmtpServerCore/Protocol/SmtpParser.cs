@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Nager.SmtpServerCore.Authentication;
+using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -33,7 +34,7 @@ namespace Nager.SmtpServerCore.Protocol
         /// <param name="commands">The commands that the application adds to the commands of SMTP.</param>
         /// <exception cref="ArgumentException">A command has the name of another command.</exception>
         public SmtpParser(ISmtpCommandFactory smtpCommandFactory, IEnumerable<SmtpCommandDefinition> commands)
-            : this(smtpCommandFactory, new SmtpCommandRegistry([.. commands ?? throw new ArgumentNullException(nameof(commands))]))
+            : this(smtpCommandFactory, new SmtpCommandRegistry([.. commands ?? throw new ArgumentNullException(nameof(commands))], [AuthenticationMechanism.Plain, AuthenticationMechanism.Login]))
         {
         }
 

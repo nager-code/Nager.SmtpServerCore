@@ -157,7 +157,7 @@ namespace Nager.SmtpServerCore.Tests
             var output = new StringWriter();
             var credentials = Plain("bob", "secret");
 
-            new TracingSmtpCommandVisitor(output).Visit(new AuthCommand(AuthenticationMethod.Plain, credentials));
+            new TracingSmtpCommandVisitor(output).Visit(new AuthCommand(AuthenticationMechanism.Plain, credentials));
 
             Assert.StartsWith("AUTH", output.ToString());
             Assert.DoesNotContain(credentials, output.ToString());
