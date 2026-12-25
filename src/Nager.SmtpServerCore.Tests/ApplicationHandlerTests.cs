@@ -254,6 +254,67 @@ namespace Nager.SmtpServerCore.Tests
             Assert.All(failures, exception => Assert.Equal("the handler of the application failed", Assert.IsType<InvalidOperationException>(exception).Message));
         }
 
+        [Fact]
+        public async Task HandlerOfEndpointStoppedThatFails_DoesNotKeepTheServerFromWaitingForItsSessions()
+        {
+            var ports = new List<int>();
+            var listenerFactory = new EndpointListenerFactory();
+
+            listenerFactory.EndpointStarted += (_, args) => ports.Add(((IPEndPoint)args.LocalEndPoint).Port);
+            listenerFactory.EndpointStopped += (_, _) => throw new InvalidOperationException("the handler of the application failed");
+
+            using var server = new SmtpServer(Options(endpoints: 1), new SmtpServerServices { MessageStore = MessageStore.Null, EndpointListenerFactory = listenerFactory });
+
+            await server.StartAsync(Cancellation);
+
+            // a client that is connected when the server stops, it may finish
+            using var tcpClient = new TcpClient();
+            await tcpClient.ConnectAsync(IPAddress.Loopback, ports[0], Cancellation);
+            using var client = new TestClient(tcpClient);
+            Assert.StartsWith("220 ", await client.ReadReplyAsync());
+
+            var stop = server.StopAsync(Cancellation);
+
+            await server.ShutdownTask.WaitAsync(WaitTimeout, Cancellation);
+
+            // The exception of the handler is reported when the server has stopped, and that is when the client has finished:
+            // it ended the stop, the task of StopAsync failed while the session was still active.
+            await Task.Delay(200, Cancellation);
+
+            Assert.False(stop.IsCompleted, $"the server has not waited for its session, the status of its task: {stop.Status}");
+            Assert.Equal("250 Ok", await client.CommandAsync("NOOP"));
+            Assert.StartsWith("221 ", await client.CommandAsync("QUIT"));
+
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => stop.WaitAsync(WaitTimeout, Cancellation));
+
+            Assert.Equal("the handler of the application failed", failure.Message);
+        }
+
+        [Fact]
+        public async Task EndpointThatIsClosedBecauseAHandlerOfEndpointStartedFailed_IsReportedAsStopped()
+        {
+            var listenerFactory = new EndpointListenerFactory();
+            var open = new List<EndPoint>();
+
+            // one part of the application keeps track of the endpoints that are open, e.g. it registers them where the clients find them
+            listenerFactory.EndpointStarted += (_, args) => open.Add(args.LocalEndPoint);
+            listenerFactory.EndpointStopped += (_, args) => open.Remove(args.LocalEndPoint);
+
+            // another part of it fails
+            listenerFactory.EndpointStarted += (_, _) => throw new InvalidOperationException("the handler of the application failed");
+
+            // and what is told about an endpoint that is gone again does not decide what the caller gets to know
+            listenerFactory.EndpointStopped += (_, _) => throw new NotSupportedException("the handler of the application failed again");
+
+            using var server = new SmtpServer(Options(endpoints: 1), new SmtpServerServices { MessageStore = MessageStore.Null, EndpointListenerFactory = listenerFactory });
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(Cancellation));
+            Assert.Equal("the handler of the application failed", exception.Message);
+
+            // the endpoint has been closed by the factory and nobody was told: the application kept an endpoint that does not exist
+            Assert.Empty(open);
+        }
+
         public enum HowTheSessionEnds
         {
             Completed,

@@ -15,7 +15,8 @@ namespace Nager.SmtpServerCore.Net
         public event EventHandler<EndpointEventArgs>? EndpointStarted;
 
         /// <summary>
-        /// Raised when an endpoint has been stopped.
+        /// Raised when an endpoint has been stopped. That includes an endpoint that is closed again
+        /// because a handler for <see cref="EndpointStarted"/> failed.
         /// </summary>
         public event EventHandler<EndpointEventArgs>? EndpointStopped;
 
@@ -58,6 +59,17 @@ namespace Nager.SmtpServerCore.Net
             {
                 // the listener is not handed to the server when a handler of the application fails, nobody else would close its port
                 tcpListener.Stop();
+
+                try
+                {
+                    // the handlers that came before the one that failed have been told about an endpoint, it is gone again
+                    OnEndpointStopped(endpointEventArgs);
+                }
+                catch (Exception)
+                {
+                    // why the endpoint could not be started is what the caller gets to know
+                }
+
                 throw;
             }
 
