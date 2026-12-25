@@ -68,6 +68,9 @@
 
 ### Fixed
 
+- A session could end without a reply when a command arrived at the moment at which the server stopped waiting for it (`CommandWaitTimeout`): the timeout came too late for that command, ended the wait for the next one instead, and that was taken for the end of the connection. It happened to about 3 of 1000 sessions with a command at that moment. Such a wait goes on now, only its own token ends it.
+- `MaxMessageSize` was compared with everything that had arrived when a command was read. A client that sent its commands and a message within the limit in one packet, which PIPELINING allows, got `552` for its MAIL command and lost its session. The limit applies to the content of a message only, a command is limited by `MaxLineLength`.
+- A command that arrives together with the end of the connection is executed, a connection of the application (`IEndpointListener`) can deliver both at once.
 - **Security:** nothing limited the time of a TLS handshake but the timeout of the session. With that one switched off (`SessionTimeout(Timeout.InfiniteTimeSpan)`), a client that sent nothing after `STARTTLS`, or after it connected to an endpoint that speaks TLS, kept its session and one of the `MaxConcurrentSessions` for good. The handshake has the `CommandWaitTimeout` now, a session that exceeds it ends with an `AuthenticationException`.
 - STARTTLS said `220` before it asked for the certificate. When the certificate factory failed, the client started a handshake that nobody answered and the session ended. The client gets `454 TLS not available due to temporary reason` and the session goes on.
 - A session that was cancelled during the handshake of STARTTLS wrote its `421` in plain text into the handshake of the client. After a handshake that did not succeed nothing is written any more.

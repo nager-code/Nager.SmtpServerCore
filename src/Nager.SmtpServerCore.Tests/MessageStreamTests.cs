@@ -80,7 +80,7 @@ namespace Nager.SmtpServerCore.Tests
                         Assert.Equal(expected.Length, stream.Size);
 
                         // nothing has been read beyond the end of the message
-                        Assert.Equal("NOOP", await reader.ReadLineAsync(new MaxMessageSizeOptions(), 0, Cancellation));
+                        Assert.Equal("NOOP", await reader.ReadLineAsync(0, Cancellation));
                     }
                 }
             }
@@ -210,7 +210,7 @@ namespace Nager.SmtpServerCore.Tests
 
             Assert.True(stream.IsCompleted);
             Assert.Null(stream.Fault);
-            Assert.Equal("QUIT", await reader.ReadLineAsync(new MaxMessageSizeOptions(), 0, Cancellation));
+            Assert.Equal("QUIT", await reader.ReadLineAsync(0, Cancellation));
         }
 
         [Fact]
@@ -238,7 +238,7 @@ namespace Nager.SmtpServerCore.Tests
             Assert.NotNull(stream.Rejection);
             Assert.True(stream.IsCompleted);
             Assert.Equal(20, stream.Size);
-            Assert.Equal("QUIT", await reader.ReadLineAsync(new MaxMessageSizeOptions(), 0, Cancellation));
+            Assert.Equal("QUIT", await reader.ReadLineAsync(0, Cancellation));
         }
 
         [Fact]

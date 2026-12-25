@@ -91,7 +91,6 @@ namespace Nager.SmtpServerCore.Authentication
 
                         return Task.CompletedTask;
                     },
-                    _session.ServerOptions.MaxMessageSizeOptions,
                     _session.ServerOptions.MaxLineLength,
                     cancellationTokenSource.Token).ConfigureAwait(false);
 

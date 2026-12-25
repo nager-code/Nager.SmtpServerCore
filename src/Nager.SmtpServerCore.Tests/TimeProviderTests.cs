@@ -1,9 +1,11 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
+using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Storage;
 using Nager.SmtpServerCore.Tests.Helpers;
 using Nager.SmtpServerCore.Tests.Mocks;
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -183,6 +185,37 @@ namespace Nager.SmtpServerCore.Tests
             clock.Advance(TimeSpan.FromHours(1));
 
             Assert.Equal("421 The session has been cancelled.", await client.ReadReplyAsync());
+        }
+
+        [Fact]
+        public async Task CommandThatArrivesAtTheMomentOfTheCommandTimeout_DoesNotEndTheSessionWithoutAWord()
+        {
+            var clock = new TestTimeProvider();
+            var connection = new ScriptedConnection();
+
+            connection.Add("EHLO client\r\n");
+
+            // the client sends its command at the moment at which the server stops waiting for it: the data is there, the timer fires
+            connection.Add("NOOP\r\n", () => clock.Advance(TimeSpan.FromMinutes(5)));
+            connection.Add("NOOP\r\n");
+            connection.Add("QUIT\r\n");
+
+            var services = new TestServices();
+            services.Add(clock);
+
+            var options = new SmtpServerOptionsBuilder().ServerName("localhost").CommandWaitTimeout(TimeSpan.FromMinutes(5)).Build();
+
+            var context = new SmtpSessionContext(services, options, new EndpointDefinitionBuilder().Build())
+            {
+                Pipe = new SecurableDuplexPipe(connection, () => { })
+            };
+
+            await new SmtpSession(context).RunAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+            // The command was in time, so the session goes on. The timeout that came too late for it ended the wait for the command
+            // that followed, and the session took that for the end of the connection: about 3 of 1000 sessions with a command
+            // at that moment were closed without a reply.
+            Assert.Equal(["220 localhost ESMTP ready", "250 Ok", "250 Ok", "221 bye"], connection.Replies.Where(reply => reply.StartsWith("250-", StringComparison.Ordinal) == false && reply.StartsWith("250 ", StringComparison.Ordinal) == false || reply == "250 Ok"));
         }
     }
 }

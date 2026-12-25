@@ -114,11 +114,11 @@ namespace Nager.SmtpServerCore.Tests
 
         /// <summary>Reads one line and returns it as text.</summary>
         static async Task<string> ReadLineAsync(PipeReader reader, int maxLineLength)
-            => await reader.ReadLineAsync(Encoding.ASCII, NoMessageSizeLimit, maxLineLength, Cancellation);
+            => await reader.ReadLineAsync(Encoding.ASCII, maxLineLength, Cancellation);
 
         /// <summary>Reads one line without materializing it, for inputs too large to turn into a string.</summary>
         static async Task ReadLineDiscardingContentAsync(PipeReader reader, int maxLineLength)
-            => await reader.ReadLineAsync(_ => Task.CompletedTask, NoMessageSizeLimit, maxLineLength, Cancellation);
+            => await reader.ReadLineAsync(_ => Task.CompletedTask, maxLineLength, Cancellation);
 
         /// <summary>Reads the message content up to the terminating "." and returns it as text.</summary>
         static async Task<string?> ReadDotBlockAsync(PipeReader reader)

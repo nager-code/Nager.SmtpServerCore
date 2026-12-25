@@ -2,10 +2,12 @@
 using Nager.SmtpServerCore.Tests.Mocks;
 using Nager.SmtpServerCore.Text;
 using Nager.SmtpServerCore.Tests.Helpers;
+using System;
 using System.Buffers;
 using System.IO;
 using System.IO.Pipelines;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -27,10 +29,8 @@ namespace Nager.SmtpServerCore.Tests
             // arrange
             var reader = CreatePipeReader("abcde\r\n");
 
-            var maxMessageSizeOptions = new MaxMessageSizeOptions();
-
             // act
-            var line = await reader.ReadLineAsync(Encoding.ASCII, maxMessageSizeOptions, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationToken: TestContext.Current.CancellationToken);
+            var line = await reader.ReadLineAsync(Encoding.ASCII, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationToken: TestContext.Current.CancellationToken);
 
             // assert
             Assert.Equal(5, line.Length);
@@ -44,14 +44,59 @@ namespace Nager.SmtpServerCore.Tests
             // arrange
             var reader = CreatePipeReader("ab\rcd\ne\r\n");
 
-            var maxMessageSizeOptions = new MaxMessageSizeOptions();
-
             // act
-            var line = await reader.ReadLineAsync(Encoding.ASCII, maxMessageSizeOptions, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationToken: TestContext.Current.CancellationToken);
+            var line = await reader.ReadLineAsync(Encoding.ASCII, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationToken: TestContext.Current.CancellationToken);
 
             // assert
             Assert.Equal(7, line.Length);
             Assert.Equal("ab\rcd\ne", line);
+        }
+
+        [Fact]
+        public async Task RequestToEndAnEarlierRead_DoesNotEndTheReadOfALine()
+        {
+            var pipe = new Pipe();
+
+            // Somebody asked a read to end and was too late: that read was done. The reader of a stream does this to itself when the
+            // token of a read is cancelled at the moment at which its data arrives, e.g. a command at the moment of the timeout.
+            pipe.Reader.CancelPendingRead();
+
+            var line = pipe.Reader.ReadLineAsync(Encoding.ASCII, SmtpServerOptionsBuilder.DefaultMaxLineLength, TestContext.Current.CancellationToken);
+
+            await pipe.Writer.WriteAsync(Encoding.ASCII.GetBytes("NO"), TestContext.Current.CancellationToken);
+            pipe.Reader.CancelPendingRead();
+            await pipe.Writer.WriteAsync(Encoding.ASCII.GetBytes("OP\r\n"), TestContext.Current.CancellationToken);
+
+            // the read returned without a line, and the session took that for the end of the connection: it closed without a word
+            Assert.Equal("NOOP", await line);
+        }
+
+        [Fact]
+        public async Task ReadOfALine_IsEndedByItsToken()
+        {
+            var pipe = new Pipe();
+            using var cancellationTokenSource = new CancellationTokenSource();
+
+            var line = pipe.Reader.ReadLineAsync(Encoding.ASCII, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationTokenSource.Token).AsTask();
+
+            await pipe.Writer.WriteAsync(Encoding.ASCII.GetBytes("NO"), TestContext.Current.CancellationToken);
+            await cancellationTokenSource.CancelAsync();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => line);
+        }
+
+        [Fact]
+        public async Task LineThatArrivesTogetherWithTheEndOfTheConnection_IsRead()
+        {
+            var pipe = new Pipe();
+
+            await pipe.Writer.WriteAsync(Encoding.ASCII.GetBytes("QUIT\r\nNO"), TestContext.Current.CancellationToken);
+            await pipe.Writer.CompleteAsync();
+
+            Assert.Equal("QUIT", await pipe.Reader.ReadLineAsync(Encoding.ASCII, SmtpServerOptionsBuilder.DefaultMaxLineLength, TestContext.Current.CancellationToken));
+
+            // what follows is not a line, the connection ended before it was one
+            Assert.Equal(string.Empty, await pipe.Reader.ReadLineAsync(Encoding.ASCII, SmtpServerOptionsBuilder.DefaultMaxLineLength, TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -61,12 +106,10 @@ namespace Nager.SmtpServerCore.Tests
             // arrange
             var reader = CreatePipeReader("abcde\r\nfghij\r\nklmno\r\n");
 
-            var maxMessageSizeOptions = new MaxMessageSizeOptions();
-
             // act
-            var line1 = await reader.ReadLineAsync(Encoding.ASCII, maxMessageSizeOptions, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationToken: TestContext.Current.CancellationToken);
-            var line2 = await reader.ReadLineAsync(Encoding.ASCII, maxMessageSizeOptions, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationToken: TestContext.Current.CancellationToken);
-            var line3 = await reader.ReadLineAsync(Encoding.ASCII, maxMessageSizeOptions, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationToken: TestContext.Current.CancellationToken);
+            var line1 = await reader.ReadLineAsync(Encoding.ASCII, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationToken: TestContext.Current.CancellationToken);
+            var line2 = await reader.ReadLineAsync(Encoding.ASCII, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationToken: TestContext.Current.CancellationToken);
+            var line3 = await reader.ReadLineAsync(Encoding.ASCII, SmtpServerOptionsBuilder.DefaultMaxLineLength, cancellationToken: TestContext.Current.CancellationToken);
 
             // assert
             Assert.Equal("abcde", line1);

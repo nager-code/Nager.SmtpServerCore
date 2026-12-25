@@ -2,6 +2,7 @@
 using Nager.SmtpServerCore.IO;
 using Nager.SmtpServerCore.Mail;
 using Nager.SmtpServerCore.Protocol;
+using Nager.SmtpServerCore.Storage;
 using Nager.SmtpServerCore.Tests.Helpers;
 using System;
 using System.Buffers;
@@ -135,18 +136,39 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal(content, text);
         }
 
-        [Fact]
-        public async Task StrictHandling_WithoutLength_DoesNotLimitCommandLines()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task MessageWithinTheLimit_IsAcceptedHoweverItArrives(bool inOnePacket)
         {
-            var reader = PipeReader.Create(new MemoryStream(Encoding.ASCII.GetBytes("NOOP\r\n")));
+            await using var server = TestServer.Start(
+                services: services => services.Add(MessageStore.Null),
+                options: options => options.MaxMessageSize(1000));
 
-            var line = await reader.ReadLineAsync(
-                Encoding.ASCII,
-                new MaxMessageSizeOptions(MaxMessageSizeHandling.Strict, 0),
-                SmtpServerOptionsBuilder.DefaultMaxLineLength,
-                Cancellation);
+            using var client = await server.ConnectAndReadGreetingAsync();
+            Assert.Contains("250-PIPELINING", await client.CommandAsync("EHLO client"));
 
-            Assert.Equal("NOOP", line);
+            // a message of 990 bytes, the server announced SIZE 1000
+            var envelope = "MAIL FROM:<from@example.com>\r\nRCPT TO:<to@example.com>\r\nDATA\r\n";
+            var message = new string('x', 990) + "\r\n.\r\n";
+
+            if (inOnePacket)
+            {
+                // The limit was compared with everything that had arrived when a command was read: the envelope and the message
+                // together are more than 1000 bytes, and MAIL was answered with "552" although the message is within the limit.
+                await client.SendAsync(envelope + message);
+            }
+            else
+            {
+                await client.SendAsync(envelope);
+                await Task.Delay(200, Cancellation);
+                await client.SendAsync(message);
+            }
+
+            Assert.Equal("250 Ok", await client.ReadReplyAsync());
+            Assert.Equal("250 Ok", await client.ReadReplyAsync());
+            Assert.StartsWith("354 ", await client.ReadReplyAsync());
+            Assert.Equal("250 Ok", await client.ReadReplyAsync());
         }
 
         static (SmtpSessionContext Context, MemoryStream Output) CreateContext(SmtpServerOptions options)
