@@ -248,6 +248,7 @@ var options = new SmtpServerOptionsBuilder()
 A definition can also name the state that follows the command (`NextState`), a condition (`CanExecute`, e.g. only for a client that is authenticated)
 and the keyword that announces an extension in the reply to EHLO (`EhloKeyword`).
 A command of the server itself is replaced or wrapped with an `ISmtpCommandFactory`.
+On an endpoint that requires authentication, MAIL, RCPT and DATA refuse a client that has not authenticated (`530`), whatever command started the transaction.
 
 ### Adding a way to authenticate
 

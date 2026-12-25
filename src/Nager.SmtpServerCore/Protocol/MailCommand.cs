@@ -56,7 +56,7 @@ namespace Nager.SmtpServerCore.Protocol
         {
             var session = context.SessionContext;
 
-            if (session.EndpointDefinition.AuthenticationRequired && session.Authentication.IsAuthenticated == false)
+            if (session.IsAuthenticationMissing)
             {
                 await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
                 return false;

@@ -68,6 +68,7 @@
 
 ### Fixed
 
+- **Security:** on an endpoint that requires authentication only MAIL asked whether the client has authenticated. A command of the application that starts a transaction (`NextState = WithinTransaction`) let a client that has not authenticated name recipients and send a message. RCPT and DATA refuse such a client with `530` as well.
 - **Security:** a user name with a control character in it (a NUL, a line break) is not passed to the user authenticator any more, the attempt fails with `535`. LOGIN passed on whatever the client had encoded, e.g. `admin\0@evil.example`.
 - The response to an authentication challenge was decoded by a decoder that skips white space and line breaks wherever they are, so `dXNl\ncg==` was read as `user`. A response consists of the characters of base64 only, as the response that is sent with the AUTH command always did.
 - `AUTH <mechanism> =` is the response without content (RFC 4954) and was answered with `501 syntax error`. It reaches the mechanism now, which a mechanism of the application such as EXTERNAL needs. `AuthenticationExchange.TryDecodeBase64` decodes `=` to an empty text.

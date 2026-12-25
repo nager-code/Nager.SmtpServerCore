@@ -48,6 +48,13 @@ namespace Nager.SmtpServerCore.Protocol
         {
             var session = context.SessionContext;
 
+            if (session.IsAuthenticationMissing)
+            {
+                // MAIL refuses such a client, but a command of the application can start a transaction as well
+                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+
             if (session.Transaction.To.Count == 0)
             {
                 await session.Pipe.Output.WriteReplyAsync(SmtpResponse.NoValidRecipientsGiven, cancellationToken).ConfigureAwait(false);

@@ -232,6 +232,61 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal("250 Ok", await client.CommandAsync("MAIL FROM:<from@example.com>"));
         }
 
+        [Theory]
+        [InlineData(SmtpSessionStates.WithinTransaction)]
+        [InlineData(SmtpSessionStates.CanAcceptData)]
+        public async Task CommandThatStartsATransaction_DoesNotGetAroundTheAuthenticationThatTheEndpointRequires(SmtpSessionStates nextState)
+        {
+            var store = new MockMessageStore();
+
+            // a command of the application that starts a transaction, e.g. for an envelope that is given in another form than with MAIL
+            var definition = new SmtpCommandDefinition("XSENDER", SmtpSessionStates.WaitingForMail, text => new DelegatingCommand("XSENDER", async (context, cancellationToken) =>
+            {
+                context.Transaction.From = new Mailbox(text);
+
+                if (nextState == SmtpSessionStates.CanAcceptData)
+                {
+                    context.Transaction.To.Add(new Mailbox("to@example.com"));
+                }
+
+                await context.WriteReplyAsync(SmtpResponse.Ok, cancellationToken);
+
+                return true;
+            }))
+            {
+                NextState = nextState,
+            };
+
+            await using var server = TestServer.Start(
+                endpoint => endpoint.AllowUnsecureAuthentication().AuthenticationRequired(),
+                services =>
+                {
+                    services.Add(new MockUserAuthenticator("user", "password"));
+                    services.Add(store);
+                },
+                options => options.Command(definition));
+
+            using var client = await server.ConnectAndReadGreetingAsync();
+            await client.CommandAsync("EHLO client");
+
+            Assert.Equal("530 authentication required", await client.CommandAsync("MAIL FROM:<from@example.com>"));
+
+            // MAIL was the only command that asked whether the client has authenticated
+            Assert.Equal("250 Ok", await client.CommandAsync("XSENDER from@example.com"));
+            Assert.Equal("530 authentication required", await client.CommandAsync("RCPT TO:<to@example.com>"));
+            Assert.Equal(nextState == SmtpSessionStates.CanAcceptData ? "530 authentication required" : "501 expected NOOP/RSET/QUIT/RCPT, 4 retry(ies) remaining.", await client.CommandAsync("DATA"));
+            Assert.Empty(store.Messages);
+
+            // a client that authenticates sends its message as ever
+            Assert.Equal("250 Ok", await client.CommandAsync("RSET"));
+            Assert.StartsWith("235 ", await client.CommandAsync($"AUTH PLAIN {Convert.ToBase64String(Encoding.ASCII.GetBytes("\0user\0password"))}"));
+            Assert.Equal("250 Ok", await client.CommandAsync("XSENDER from@example.com"));
+            Assert.Equal("250 Ok", await client.CommandAsync("RCPT TO:<other@example.com>"));
+            Assert.StartsWith("354 ", await client.CommandAsync("DATA"));
+            Assert.Equal("250 Ok", await client.CommandAsync("Subject: test\r\n\r\nauthenticated\r\n."));
+            Assert.Single(store.Messages);
+        }
+
         [Fact]
         public async Task Command_ThatDidNotSucceed_LeavesTheStateAsItIs()
         {

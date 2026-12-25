@@ -50,6 +50,13 @@ namespace Nager.SmtpServerCore.Protocol
         {
             var session = context.SessionContext;
 
+            if (session.IsAuthenticationMissing)
+            {
+                // MAIL refuses such a client, but a command of the application can start a transaction as well
+                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+
             if (session.Transaction.To.Count >= session.ServerOptions.MaxRcptToCount)
             {
                 await session.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.InsufficientStorage, "Too many recipients"), cancellationToken).ConfigureAwait(false);

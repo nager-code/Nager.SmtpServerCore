@@ -119,6 +119,12 @@ namespace Nager.SmtpServerCore
         internal bool HasUserAuthenticator => _serviceSource.HasUserAuthenticator;
 
         /// <summary>
+        /// Gets a value indicating whether the endpoint requires a client to authenticate and this client has not done so. Such a
+        /// client can neither start a mail transaction nor name a recipient nor send a message.
+        /// </summary>
+        internal bool IsAuthenticationMissing => EndpointDefinition.AuthenticationRequired && Authentication.IsAuthenticated == false;
+
+        /// <summary>
         /// Releases the services that have been created for the session.
         /// </summary>
         /// <returns>A task that completes when the services have been released.</returns>
