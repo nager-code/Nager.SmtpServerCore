@@ -26,6 +26,7 @@
 - The name of a command has to be followed by whitespace or by the end of the line. `HELO[127.0.0.1]` or `EHLO1.2.3.4` were accepted and are answered with `502` like every other unknown command.
 - The method of AUTH has to be followed by whitespace, `AUTH PLAIN=...` or `AUTH LOGIN;` were accepted and are answered with `504`. A text behind the initial response was ignored and is rejected with `501`. More than one whitespace character in front of the initial response is accepted.
 - The library no longer makes its internals visible to an assembly named `SampleApp`.
+- A client that sends nothing for the `CommandWaitTimeout` while it sends a message is ended with `421 Timeout while waiting for input.`, the time starts again with every part of the message that arrives. A read of the message ends with an `OperationCanceledException` when the session is cancelled, whatever token the message store passes to it, a synchronous read as well.
 
 ### Added
 
@@ -68,6 +69,10 @@
 
 ### Fixed
 
+- **Security:** a client that started a message and then sent nothing could keep its session for good. The timeout of the session and the stop of the server only ended a read of the message that the store had passed the token of the session to. A store that read without it (`CopyToAsync(file)`, a library that takes no token) or synchronously (`Stream.Read` has none) waited for the client, with the connection, one of the `MaxConcurrentSessions` and, when it read synchronously, a thread, and `StopAsync` waited with it. The session ends every read of the message now.
+- **Security:** with the timeout of the session switched off, nothing limited how long a client could take between two parts of a message. A client has the `CommandWaitTimeout` for the next part, then the session ends with `421 Timeout while waiting for input.`.
+- A message store that returned while a read of the message still waited for the client (a timeout written with `Task.WaitAsync`, a failure in another task than the one that copies the message) left that read behind. It took the rest of the message, so the session never saw its end and the client never got a reply, and it wrote into the buffer of the store after the store had returned. Such a read is ended before the session reads on.
+- Two reads of a message at the same time are refused with an `InvalidOperationException`, they took each other's bytes.
 - With TLS, a client could get an error of TLS in place of the `421` of a session that was cancelled. A reply that was written when the session had been cancelled already (a command that took its time and did not look at the token) was encrypted and then not sent, and the client cannot read what follows a missing record. Such a reply is not started any more, it is sent together with the farewell.
 - A session that was cancelled while a reply to a rejected command or a rejected message was written (`501`, `554`, ...) was closed without that reply and without `421`.
 - A session that was cancelled while it answered QUIT sent `221` and `421`. The client gets its `221`.

@@ -125,8 +125,9 @@ public sealed class FileMessageStore : IMessageStore
         }
         catch
         {
-            // The message is not complete or not accepted: the connection ended, the message is larger
-            // than allowed or a line of it does not end with CRLF. Nothing of it is kept.
+            // The message is not complete or not accepted: the connection or the session ended, the client
+            // stopped sending, the message is larger than allowed or a line of it does not end with CRLF.
+            // Nothing of it is kept.
             File.Delete(path);
 
             throw;
@@ -138,6 +139,8 @@ public sealed class FileMessageStore : IMessageStore
 ```
 
 The stream ends when the message is complete. Reading fails for a message that is not, let that exception pass.
+A read that waits for the client ends with the session (its timeout, the stop of the server) whatever token it has been given, also a synchronous one,
+and when the client sends nothing for the `CommandWaitTimeout`.
 The client gets the reply of the store when it has sent the complete message. A store that answers earlier, e.g. because it does not want
 the message at all, leaves the rest to the server.
 
@@ -328,4 +331,4 @@ A password is never logged.
 - **Authentication**: AUTH is only offered once a user authenticator has been added (or a mechanism that does not need one), and only on a secure connection unless `AllowUnsecureAuthentication` is set. Nobody can authenticate without a user authenticator, the library has none that accepts every password.
 - **Message size**: a message may have 25 MB, see `MaxMessageSize`. The server does not keep a message in memory, a store that derives from `MessageStore` does.
 - **Line endings**: a message that contains a CR or LF outside of a CRLF is rejected, because such a message can hide a second message (SMTP smuggling). `AllowBareNewlines` turns the check off.
-- **Limits**: `MaxConcurrentSessions` (100), `MaxRcptToCount` (10), `MaxAuthenticationAttempts` (3), `MaxRetryCount` (5), `CommandWaitTimeout` (5 minutes, also the time a client has for the TLS handshake) and the `SessionTimeout` of an endpoint (2 minutes) limit what a single client can use.
+- **Limits**: `MaxConcurrentSessions` (100), `MaxRcptToCount` (10), `MaxAuthenticationAttempts` (3), `MaxRetryCount` (5), `CommandWaitTimeout` (5 minutes, also the time a client has for the TLS handshake and for the next part of a message) and the `SessionTimeout` of an endpoint (2 minutes) limit what a single client can use.

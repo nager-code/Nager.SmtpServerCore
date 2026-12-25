@@ -66,7 +66,14 @@ namespace Nager.SmtpServerCore.Protocol
             // what the store does, e.g. a call of a database, is a part of this activity
             using var activity = SmtpServerTelemetry.MessageStarted(session);
 
-            var message = new MessageStream(session.Pipe.Input, session.ServerOptions.MaxMessageSizeOptions, session.ServerOptions.AllowBareNewlines == false);
+            // the client has as much time for the next part of its message as for a command
+            var message = new MessageStream(
+                session.Pipe.Input,
+                session.ServerOptions.MaxMessageSizeOptions,
+                session.ServerOptions.AllowBareNewlines == false,
+                session.ServerOptions.CommandWaitTimeout,
+                session.TimeProvider,
+                cancellationToken);
 
             SmtpResponse? response = null;
             Exception? failure = null;
@@ -83,7 +90,7 @@ namespace Nager.SmtpServerCore.Protocol
             }
             finally
             {
-                // the store has nothing more to read, whatever it kept
+                // the store has nothing more to read, whatever it kept: also not with a read that it left behind
                 await message.DisposeAsync().ConfigureAwait(false);
             }
 

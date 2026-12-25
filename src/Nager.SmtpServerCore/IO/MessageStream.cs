@@ -16,6 +16,12 @@ namespace Nager.SmtpServerCore.IO
     /// The stream ends when the client has ended the message. Reading fails when the message can not be accepted (it is larger than
     /// allowed, or a line does not end with CRLF) and when the connection ends before the message does. Nothing is read beyond the end
     /// of the message, what the client sent after it is its next command.
+    /// <para>
+    /// A read that waits for the client ends when the session is cancelled, whatever token it has been given, and when the client
+    /// sends nothing for as long as the server waits for a command. A read is ended by asking the reader of the connection
+    /// (<see cref="PipeReader.CancelPendingRead"/>) and not through its token: one request serves the session, whoever reads, the
+    /// timeout and the end of the store, and it leaves the connection as it was.
+    /// </para>
     /// </remarks>
     internal sealed class MessageStream : Stream
     {
@@ -40,6 +46,15 @@ namespace Nager.SmtpServerCore.IO
         readonly PipeReader _reader;
         readonly long _maxSize;
         readonly bool _rejectBareNewlines;
+        readonly TimeSpan _idleTimeout;
+        readonly TimeProvider _timeProvider;
+        readonly CancellationToken _sessionToken;
+
+        // one read at a time, and the session has to know when the store has left the connection
+        readonly Lock _gate = new Lock();
+        bool _reading;
+        TaskCompletionSource? _readEnded;
+        ITimer? _idleTimer;
 
         // the content starts at the beginning of a line, as if a line break preceded it: a dot and a line break end it right away
         Pending _pending = Pending.CRLF;
@@ -50,7 +65,18 @@ namespace Nager.SmtpServerCore.IO
         int _overflowStart;
         int _overflowCount;
 
-        bool _closed;
+        volatile bool _closed;
+
+        /// <summary>
+        /// Constructor for a message that is read without a session: nothing ends a read but its token.
+        /// </summary>
+        /// <param name="reader">The reader of the connection, it is positioned at the first byte that follows the DATA command.</param>
+        /// <param name="maxMessageSizeOptions">The size that a message is allowed to have.</param>
+        /// <param name="rejectBareNewlines">true if a message with a CR or LF that is not part of a CRLF is not accepted.</param>
+        internal MessageStream(PipeReader reader, MaxMessageSizeOptions maxMessageSizeOptions, bool rejectBareNewlines)
+            : this(reader, maxMessageSizeOptions, rejectBareNewlines, Timeout.InfiniteTimeSpan, TimeProvider.System, CancellationToken.None)
+        {
+        }
 
         /// <summary>
         /// Constructor.
@@ -58,11 +84,17 @@ namespace Nager.SmtpServerCore.IO
         /// <param name="reader">The reader of the connection, it is positioned at the first byte that follows the DATA command.</param>
         /// <param name="maxMessageSizeOptions">The size that a message is allowed to have.</param>
         /// <param name="rejectBareNewlines">true if a message with a CR or LF that is not part of a CRLF is not accepted.</param>
-        internal MessageStream(PipeReader reader, MaxMessageSizeOptions maxMessageSizeOptions, bool rejectBareNewlines)
+        /// <param name="idleTimeout">How long a read waits for the client to send something, <see cref="Timeout.InfiniteTimeSpan"/> for no limit.</param>
+        /// <param name="timeProvider">The clock of the timeout.</param>
+        /// <param name="sessionToken">The token of the session. It ends every read, also one that has been given no token or another one.</param>
+        internal MessageStream(PipeReader reader, MaxMessageSizeOptions maxMessageSizeOptions, bool rejectBareNewlines, TimeSpan idleTimeout, TimeProvider timeProvider, CancellationToken sessionToken)
         {
             _reader = reader;
             _maxSize = maxMessageSizeOptions.Handling == MaxMessageSizeHandling.Strict ? maxMessageSizeOptions.Length : 0;
             _rejectBareNewlines = rejectBareNewlines;
+            _idleTimeout = idleTimeout;
+            _timeProvider = timeProvider;
+            _sessionToken = sessionToken;
         }
 
         /// <summary>
@@ -81,8 +113,8 @@ namespace Nager.SmtpServerCore.IO
         internal bool IsConnectionClosed { get; private set; }
 
         /// <summary>
-        /// Why nothing more can be read from the connection: the message is too large (the session ends), the connection has been
-        /// closed, or reading from it failed.
+        /// Why nothing more can be read from the connection: the message is too large or the client stopped sending it (the session
+        /// ends), the connection has been closed, or reading from it failed.
         /// </summary>
         internal Exception? Fault { get; private set; }
 
@@ -129,7 +161,8 @@ namespace Nager.SmtpServerCore.IO
         {
             ValidateBufferArguments(buffer, offset, count);
 
-            // the connection is read asynchronously, a store that reads synchronously blocks its thread until the client has sent something
+            // The connection is read asynchronously, a store that reads synchronously blocks its thread until the client has sent something.
+            // No token can be passed here, the session ends the read all the same.
             return ReadAsync(buffer.AsMemory(offset, count), CancellationToken.None).AsTask().GetAwaiter().GetResult();
         }
 
@@ -194,81 +227,305 @@ namespace Nager.SmtpServerCore.IO
             catch (Exception exception) when (ReferenceEquals(exception, Fault))
             {
             }
+            finally
+            {
+                ReleaseIdleTimer();
+            }
+        }
+
+        /// <summary>
+        /// Takes the message away from the store: it cannot read any more, and a read that it left behind is ended.
+        /// </summary>
+        /// <returns>A task that completes when nobody reads the connection through this stream any more.</returns>
+        /// <remarks>
+        /// A store can return while a read of it still waits for the client: it gave up with a timeout of its own, or it failed in
+        /// another task than the one that reads. The session reads the connection from here on, and two readers of one connection
+        /// take each other's bytes and write into buffers that are not theirs any more.
+        /// </remarks>
+        internal async ValueTask CloseAsync()
+        {
+            Task? reading = null;
+
+            lock (_gate)
+            {
+                _closed = true;
+
+                if (_reading)
+                {
+                    _readEnded ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    reading = _readEnded.Task;
+                }
+            }
+
+            if (reading != null)
+            {
+                _reader.CancelPendingRead();
+
+                await reading.ConfigureAwait(false);
+            }
+
+            ReleaseIdleTimer();
+        }
+
+        /// <inheritdoc />
+        public override async ValueTask DisposeAsync()
+        {
+            await CloseAsync().ConfigureAwait(false);
+
+            await base.DisposeAsync().ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         protected override void Dispose(bool disposing)
         {
-            // the store has nothing more to read, the connection belongs to the session again
-            _closed = true;
+            bool reading;
+
+            lock (_gate)
+            {
+                // the store has nothing more to read, the connection belongs to the session again
+                _closed = true;
+                reading = _reading;
+            }
+
+            if (reading)
+            {
+                // a read that still waits for the client has nobody to return its bytes to
+                _reader.CancelPendingRead();
+            }
 
             base.Dispose(disposing);
         }
 
+        /// <summary>
+        /// Marks the start of a read of the connection, there is one at a time.
+        /// </summary>
+        void Enter(bool discard)
+        {
+            lock (_gate)
+            {
+                if (discard == false)
+                {
+                    ObjectDisposedException.ThrowIf(_closed, this);
+                }
+
+                if (_reading)
+                {
+                    throw new InvalidOperationException("The message is being read already, it has one reader at a time.");
+                }
+
+                _reading = true;
+            }
+        }
+
+        /// <summary>
+        /// Marks the end of a read of the connection and tells whoever waits for it.
+        /// </summary>
+        void Exit()
+        {
+            TaskCompletionSource? ended;
+
+            lock (_gate)
+            {
+                _reading = false;
+
+                ended = _readEnded;
+                _readEnded = null;
+            }
+
+            ended?.TrySetResult();
+        }
+
+        /// <summary>
+        /// Says who wanted a read to end that came back as cancelled.
+        /// </summary>
+        /// <returns>The exception that the read ends with, null if nobody wants this read to end: the request was meant for an earlier
+        /// read and came too late for it.</returns>
+        Exception? FindWhoEndedTheRead(bool discard, bool waiting, long waitingSince, CancellationToken cancellationToken)
+        {
+            // a session that ends has the last word
+            if (_sessionToken.IsCancellationRequested)
+            {
+                return new OperationCanceledException(_sessionToken);
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return new OperationCanceledException(cancellationToken);
+            }
+
+            if (_closed && discard == false)
+            {
+                // the store has given the message back while it still read it, see CloseAsync
+                return new OperationCanceledException("The message has been closed while it was read.");
+            }
+
+            if (waiting && _idleTimeout != Timeout.InfiniteTimeSpan && _timeProvider.GetElapsedTime(waitingSince) >= _idleTimeout)
+            {
+                // nothing tells where a message ends that is not read to its end, the session ends with it
+                Fault = new SmtpResponseException(SmtpSession.InputTimeout, true);
+
+                return Fault;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Waits for a read that the client has not sent the data for yet. The session, the token of the caller and the timeout end it.
+        /// </summary>
+        async ValueTask<ReadResult> WaitAsync(Task<ReadResult> read, long waitingSince, CancellationToken cancellationToken)
+        {
+            using var session = _sessionToken.UnsafeRegister(static reader => ((PipeReader)reader!).CancelPendingRead(), _reader);
+            using var caller = cancellationToken == _sessionToken ? default : cancellationToken.UnsafeRegister(static reader => ((PipeReader)reader!).CancelPendingRead(), _reader);
+
+            if (_idleTimeout == Timeout.InfiniteTimeSpan)
+            {
+                return await read.ConfigureAwait(false);
+            }
+
+            // a timer that fires a moment too early, or for a read that is done, finds nobody who wants the read to end and the wait goes on
+            var remaining = _idleTimeout - _timeProvider.GetElapsedTime(waitingSince);
+
+            if (remaining < TimeSpan.Zero)
+            {
+                remaining = TimeSpan.Zero;
+            }
+
+            if (_idleTimer == null)
+            {
+                _idleTimer = _timeProvider.CreateTimer(static reader => ((PipeReader)reader!).CancelPendingRead(), _reader, remaining, Timeout.InfiniteTimeSpan);
+            }
+            else
+            {
+                _idleTimer.Change(remaining, Timeout.InfiniteTimeSpan);
+            }
+
+            try
+            {
+                return await read.ConfigureAwait(false);
+            }
+            finally
+            {
+                _idleTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        void ReleaseIdleTimer()
+        {
+            _idleTimer?.Dispose();
+            _idleTimer = null;
+        }
+
         async ValueTask<int> ReadAsync(Memory<byte> destination, bool discard, CancellationToken cancellationToken)
         {
-            while (true)
+            Enter(discard);
+
+            try
             {
-                ReadResult read;
+                var waiting = false;
+                var waitingSince = 0L;
 
-                try
+                while (true)
                 {
-                    read = await _reader.ReadAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    // the connection failed, whoever reads the message is not to blame
-                    Fault = exception;
+                    _sessionToken.ThrowIfCancellationRequested();
+                    cancellationToken.ThrowIfCancellationRequested();
 
-                    throw;
-                }
+                    ReadResult read;
 
-                var buffer = read.Buffer;
-                var consumed = 0L;
-                var written = 0;
-
-                foreach (var memory in buffer)
-                {
-                    var count = Process(memory.Span, destination.Span, discard, ref written);
-
-                    consumed += count;
-
-                    if (count < memory.Length)
+                    try
                     {
-                        break;
+                        var pending = _reader.ReadAsync(CancellationToken.None);
+
+                        if (pending.IsCompletedSuccessfully)
+                        {
+                            // most reads find what the client sent in the buffer of the connection and need nobody to end them
+                            read = pending.Result;
+                        }
+                        else
+                        {
+                            if (waiting == false)
+                            {
+                                waiting = true;
+                                waitingSince = _timeProvider.GetTimestamp();
+                            }
+
+                            read = await WaitAsync(pending.AsTask(), waitingSince, cancellationToken).ConfigureAwait(false);
+                        }
+                    }
+                    catch (Exception exception)
+                    {
+                        // the connection failed, whoever reads the message is not to blame
+                        Fault = exception;
+
+                        throw;
+                    }
+
+                    var buffer = read.Buffer;
+
+                    if (read.IsCanceled && FindWhoEndedTheRead(discard, waiting, waitingSince, cancellationToken) is { } ended)
+                    {
+                        // nothing of what has arrived is taken, the next read finds it
+                        _reader.AdvanceTo(buffer.Start);
+
+                        throw ended;
+                    }
+
+                    var consumed = 0L;
+                    var written = 0;
+
+                    foreach (var memory in buffer)
+                    {
+                        var count = Process(memory.Span, destination.Span, discard, ref written);
+
+                        consumed += count;
+
+                        if (count < memory.Length)
+                        {
+                            break;
+                        }
+                    }
+
+                    // what has been looked at has been dealt with: it is content, or it is pending and remembered
+                    _reader.AdvanceTo(buffer.GetPosition(consumed));
+
+                    if (Fault != null)
+                    {
+                        throw Fault;
+                    }
+
+                    if (Rejection != null && discard == false)
+                    {
+                        throw Rejection;
+                    }
+
+                    if (written > 0 || IsCompleted)
+                    {
+                        return written;
+                    }
+
+                    if (consumed == buffer.Length && read.IsCompleted)
+                    {
+                        IsConnectionClosed = true;
+                        Fault = new EndOfStreamException("The connection has been closed before the end of the message.");
+
+                        throw Fault;
+                    }
+
+                    if (discard && consumed > 0)
+                    {
+                        return 0;
+                    }
+
+                    if (consumed > 0)
+                    {
+                        // the client is sending, the wait starts again
+                        waiting = false;
                     }
                 }
-
-                // what has been looked at has been dealt with: it is content, or it is pending and remembered
-                _reader.AdvanceTo(buffer.GetPosition(consumed));
-
-                if (Fault != null)
-                {
-                    throw Fault;
-                }
-
-                if (Rejection != null && discard == false)
-                {
-                    throw Rejection;
-                }
-
-                if (written > 0 || IsCompleted)
-                {
-                    return written;
-                }
-
-                if (consumed == buffer.Length && read.IsCompleted)
-                {
-                    IsConnectionClosed = true;
-                    Fault = new EndOfStreamException("The connection has been closed before the end of the message.");
-
-                    throw Fault;
-                }
-
-                if (discard && consumed > 0)
-                {
-                    return 0;
-                }
+            }
+            finally
+            {
+                Exit();
             }
         }
 

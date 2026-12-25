@@ -1,4 +1,5 @@
 ﻿using Nager.SmtpServerCore.Protocol;
+using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,8 +22,11 @@ namespace Nager.SmtpServerCore.Storage
         /// <param name="transaction">The SMTP message transaction to store.</param>
         /// <param name="message">The content of the message as the client sends it, without the line break that precedes the terminating dot.
         /// The stream ends when the client has ended the message. Reading fails when the message is not accepted (it is larger than
-        /// allowed, or a line of it does not end with CRLF) and when the connection ends before the message does: let that exception
-        /// pass and store nothing. The stream can only be read during the call, asynchronously if possible.</param>
+        /// allowed, or a line of it does not end with CRLF), when the connection ends before the message does and when the client
+        /// sends nothing for as long as the server waits for a command: let that exception pass and store nothing. A read that waits
+        /// for the client ends with an <see cref="OperationCanceledException"/> when the session is cancelled, whatever token it has
+        /// been given. The stream can only be read during the call and by one reader at a time, asynchronously if possible: a read
+        /// that is still waiting when the call returns is ended.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The response code to return that indicates the result of the message being saved.</returns>
         /// <remarks>
