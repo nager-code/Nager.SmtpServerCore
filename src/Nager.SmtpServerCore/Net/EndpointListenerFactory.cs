@@ -49,7 +49,17 @@ namespace Nager.SmtpServerCore.Net
             }
 
             var endpointEventArgs = new EndpointEventArgs(endpointDefinition, tcpListener.LocalEndpoint);
-            OnEndpointStarted(endpointEventArgs);
+
+            try
+            {
+                OnEndpointStarted(endpointEventArgs);
+            }
+            catch
+            {
+                // the listener is not handed to the server when a handler of the application fails, nobody else would close its port
+                tcpListener.Stop();
+                throw;
+            }
 
             return new EndpointListener(tcpListener, () => OnEndpointStopped(endpointEventArgs));
         }

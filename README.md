@@ -325,6 +325,9 @@ as an error with its exception, a failed authentication as information with the 
 A client that goes away or fails the TLS handshake is logged on the debug level as well, every port scanner does that.
 A password is never logged.
 
+A handler of the application for `SessionCompleted`, `SessionCancelled` or `SessionFaulted` that throws is logged as an error (`EventHandlerFailed`),
+nobody waits for it. It changes nothing about the session or the server.
+
 ## 🔒 Security defaults
 
 - **TLS**: an endpoint that is marked as secure needs a certificate, building it without one throws. TLS 1.2 and TLS 1.3 are enabled, use `SupportedSslProtocols` to change that.

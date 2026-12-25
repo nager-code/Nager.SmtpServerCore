@@ -56,7 +56,7 @@ namespace Nager.SmtpServerCore
             SmtpServerTelemetry.SessionScope? scope = null;
             var sessionSlotAcquired = false;
 
-            // the end of a session is reported once, also when a handler of the application throws
+            // a session that never got a slot has not been started, only its failure is reported
             void Ended(string outcome, Exception? exception)
             {
                 if (scope is { } started)
@@ -72,30 +72,39 @@ namespace Nager.SmtpServerCore
 
             try
             {
-                // the slots are handed out in the order in which the connections have been accepted
-                await _sessionLimitSemaphore.WaitAsync(linkedTokenSource.Token).ConfigureAwait(false);
-                sessionSlotAcquired = true;
+                string outcome;
+                Exception? failure = null;
 
-                scope = telemetry.SessionStarted(handle.SessionContext);
+                try
+                {
+                    // the slots are handed out in the order in which the connections have been accepted
+                    await _sessionLimitSemaphore.WaitAsync(linkedTokenSource.Token).ConfigureAwait(false);
+                    sessionSlotAcquired = true;
 
-                // When a slot is free, nothing has been awaited up to here and this method still runs on its caller, which is the loop that
-                // accepts the connections. The session and the event handlers of the application must not hold up that loop.
-                // The token is not passed to Task.Run: every session raises SessionCreated, also one that is cancelled right away.
-                await Task.Run(() => RunSessionAsync(handle, linkedTokenSource.Token), CancellationToken.None).ConfigureAwait(false);
+                    scope = telemetry.SessionStarted(handle.SessionContext);
 
-                Ended(SmtpServerTelemetry.Completed, null);
-                _events.SessionCompleted(new SessionEventArgs(handle.SessionContext));
-            }
-            catch (OperationCanceledException) when (linkedTokenSource.IsCancellationRequested)
-            {
-                // an OperationCanceledException that is not the cancellation of the session is a failure like any other
-                Ended(SmtpServerTelemetry.Cancelled, null);
-                _events.SessionCancelled(new SessionEventArgs(handle.SessionContext));
-            }
-            catch (Exception ex)
-            {
-                Ended(SmtpServerTelemetry.Faulted, ex);
-                _events.SessionFaulted(new SessionFaultedEventArgs(handle.SessionContext, ex));
+                    // When a slot is free, nothing has been awaited up to here and this method still runs on its caller, which is the loop that
+                    // accepts the connections. The session and the event handlers of the application must not hold up that loop.
+                    // The token is not passed to Task.Run: every session raises SessionCreated, also one that is cancelled right away.
+                    await Task.Run(() => RunSessionAsync(handle, linkedTokenSource.Token), CancellationToken.None).ConfigureAwait(false);
+
+                    outcome = SmtpServerTelemetry.Completed;
+                }
+                catch (OperationCanceledException) when (linkedTokenSource.IsCancellationRequested)
+                {
+                    // an OperationCanceledException that is not the cancellation of the session is a failure like any other
+                    outcome = SmtpServerTelemetry.Cancelled;
+                }
+                catch (Exception exception)
+                {
+                    outcome = SmtpServerTelemetry.Faulted;
+                    failure = exception;
+                }
+
+                // How the session ended is decided here. The application is told afterwards, and what its handler does with that
+                // changes nothing about it: a session that completed is not a faulted one because the handler failed.
+                Ended(outcome, failure);
+                Report(handle.SessionContext, outcome, failure);
             }
             finally
             {
@@ -130,6 +139,41 @@ namespace Nager.SmtpServerCore
                 {
                     _sessionLimitSemaphore.Release();
                 }
+            }
+        }
+
+        /// <summary>
+        /// Tells the application how a session ended.
+        /// </summary>
+        /// <param name="context">The context of the session.</param>
+        /// <param name="outcome">How the session ended.</param>
+        /// <param name="failure">The exception of a session that faulted.</param>
+        void Report(SmtpSessionContext context, string outcome, Exception? failure)
+        {
+            var eventName = nameof(ISmtpSessionEvents.SessionFaulted);
+
+            try
+            {
+                if (failure != null)
+                {
+                    _events.SessionFaulted(new SessionFaultedEventArgs(context, failure));
+                }
+                else if (outcome == SmtpServerTelemetry.Cancelled)
+                {
+                    eventName = nameof(ISmtpSessionEvents.SessionCancelled);
+                    _events.SessionCancelled(new SessionEventArgs(context));
+                }
+                else
+                {
+                    eventName = nameof(ISmtpSessionEvents.SessionCompleted);
+                    _events.SessionCompleted(new SessionEventArgs(context));
+                }
+            }
+            catch (Exception exception)
+            {
+                // Nobody waits for the task of a session: the exception of a handler would be lost with it,
+                // and before that it would keep the connection from being closed in an orderly way.
+                context.Telemetry.EventHandlerFailed(context, eventName, exception);
             }
         }
 

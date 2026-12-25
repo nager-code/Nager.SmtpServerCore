@@ -3,6 +3,7 @@ using Nager.SmtpServerCore.Net;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -24,7 +25,8 @@ namespace Nager.SmtpServerCore
         public event EventHandler<SessionEventArgs>? SessionCompleted;
 
         /// <summary>
-        /// Raised when a session has faulted.
+        /// Raised when a session has faulted. It is also raised when a connection could not be accepted: the context is then the one
+        /// of a session that never had a client, it has no remote endpoint and no <see cref="SessionCreated"/> has been raised for it.
         /// </summary>
         public event EventHandler<SessionFaultedEventArgs>? SessionFaulted;
 
@@ -252,10 +254,8 @@ namespace Nager.SmtpServerCore
             }
             catch
             {
-                foreach (var endpointListener in endpointListeners)
-                {
-                    endpointListener.Value.Dispose();
-                }
+                // why the server could not be started is what the caller gets to know, not what went wrong while that was cleaned up
+                Close(endpointListeners, null);
 
                 // the server does not listen, and it can be started again when the endpoint is available
                 _shutdownTask.TrySetResult(true);
@@ -287,26 +287,59 @@ namespace Nager.SmtpServerCore
             var listenerToken = _shutdownTokenSource.Token;
             var sessionToken = _sessionTokenSource.Token;
 
+            var failures = new List<Exception>();
+
             try
             {
                 var tasks = endpointListeners.Select(e => ListenAsync(e.Key, e.Value, listenerToken, sessionToken));
 
                 await Task.WhenAll(tasks).ConfigureAwait(false);
             }
-            finally
+            catch (Exception exception)
             {
-                foreach (var endpointListener in endpointListeners)
-                {
-                    endpointListener.Value.Dispose();
-                }
-
-                _serviceSource.Telemetry.ServerStoppedListening();
-                _shutdownTask.TrySetResult(true);
+                failures.Add(exception);
             }
+
+            // The server stops completely, whatever fails on the way: every endpoint is closed, the shutdown is reported and the sessions
+            // are waited for. What failed, e.g. a handler of the application for the EndpointStopped event, is reported afterwards.
+            Close(endpointListeners, failures);
+
+            _serviceSource.Telemetry.ServerStoppedListening();
+            _shutdownTask.TrySetResult(true);
 
             await _sessionManager.WaitAsync().ConfigureAwait(false);
 
             _serviceSource.Telemetry.ServerStopped();
+
+            if (failures.Count == 1)
+            {
+                ExceptionDispatchInfo.Throw(failures[0]);
+            }
+
+            if (failures.Count > 1)
+            {
+                throw new AggregateException(failures);
+            }
+        }
+
+        /// <summary>
+        /// Closes the endpoints, each of them whatever happens to the others.
+        /// </summary>
+        /// <param name="endpointListeners">The listeners of the endpoints.</param>
+        /// <param name="failures">Takes the exceptions of the listeners and of the handlers of the application that failed.</param>
+        static void Close(List<KeyValuePair<EndpointDefinition, IEndpointListener>> endpointListeners, List<Exception>? failures)
+        {
+            foreach (var endpointListener in endpointListeners)
+            {
+                try
+                {
+                    endpointListener.Value.Dispose();
+                }
+                catch (Exception exception)
+                {
+                    failures?.Add(exception);
+                }
+            }
         }
 
         /// <summary>
@@ -417,14 +450,23 @@ namespace Nager.SmtpServerCore
                 catch (OperationCanceledException) when (listenerToken.IsCancellationRequested) { }
                 catch (Exception ex)
                 {
-                    OnSessionFaulted(new SessionFaultedEventArgs(sessionContext, ex));
-
                     // an error that does not go away, e.g. when the process cannot open any more connections, must not keep a processor busy
                     retryDelay = retryDelay == TimeSpan.Zero
                         ? MinAcceptRetryDelay
                         : TimeSpan.FromTicks(Math.Min(retryDelay.Ticks * 2, MaxAcceptRetryDelay.Ticks));
 
                     _serviceSource.Telemetry.AcceptFailed(endpointDefinition.Endpoint, retryDelay, ex);
+
+                    try
+                    {
+                        // the application is told with a session that never had a connection, there is no client to ask the context for
+                        OnSessionFaulted(new SessionFaultedEventArgs(sessionContext, ex));
+                    }
+                    catch (Exception handlerException)
+                    {
+                        // a handler of the application that fails must not end the loop: the endpoint would stay open and never accept again
+                        _serviceSource.Telemetry.EventHandlerFailed(sessionContext, nameof(SessionFaulted), handlerException);
+                    }
 
                     try
                     {

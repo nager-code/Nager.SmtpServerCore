@@ -251,6 +251,14 @@ namespace Nager.SmtpServerCore.Diagnostics
 
         internal void SessionServicesNotReleased(SmtpSessionContext context, Exception exception) => LogSessionServicesNotReleased(context.SessionId, exception);
 
+        /// <summary>
+        /// A handler of the application for an event of the server failed. Nobody waits for such a handler, the log is where its exception goes.
+        /// </summary>
+        /// <param name="context">The session the event has been raised for.</param>
+        /// <param name="eventName">The name of the event.</param>
+        /// <param name="exception">The exception of the handler.</param>
+        internal void EventHandlerFailed(SmtpSessionContext context, string eventName, Exception exception) => LogEventHandlerFailed(context.SessionId, eventName, exception);
+
         static EndPoint? GetEndPoint(SmtpSessionContext context, string key)
         {
             return context.Properties.TryGetValue(key, out var value) ? value as EndPoint : null;
@@ -288,6 +296,9 @@ namespace Nager.SmtpServerCore.Diagnostics
 
         [LoggerMessage(16, LogLevel.Debug, "Session {SessionId}: the TLS handshake with the client failed.", EventName = "HandshakeFailed")]
         partial void LogHandshakeFailed(Guid sessionId, Exception? exception);
+
+        [LoggerMessage(17, LogLevel.Error, "Session {SessionId}: a handler of the application for the {Event} event failed.", EventName = "EventHandlerFailed")]
+        partial void LogEventHandlerFailed(Guid sessionId, string @event, Exception exception);
 
         [LoggerMessage(20, LogLevel.Debug, "Session {SessionId}: a command has been answered with {ReplyCode} {Message}.", EventName = "CommandRejected")]
         partial void LogCommandRejected(Guid sessionId, int replyCode, string? message);
