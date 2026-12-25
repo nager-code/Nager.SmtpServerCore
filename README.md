@@ -323,7 +323,7 @@ A password is never logged.
 ## 🔒 Security defaults
 
 - **TLS**: an endpoint that is marked as secure needs a certificate, building it without one throws. TLS 1.2 and TLS 1.3 are enabled, use `SupportedSslProtocols` to change that.
-- **Authentication**: AUTH is only offered once a user authenticator has been added (or a mechanism that does not need one), and only on a secure connection unless `AllowUnsecureAuthentication` is set. `UserAuthenticator.Default` accepts every password and is meant for tests.
+- **Authentication**: AUTH is only offered once a user authenticator has been added (or a mechanism that does not need one), and only on a secure connection unless `AllowUnsecureAuthentication` is set. Nobody can authenticate without a user authenticator, the library has none that accepts every password.
 - **Message size**: a message may have 25 MB, see `MaxMessageSize`. The server does not keep a message in memory, a store that derives from `MessageStore` does.
 - **Line endings**: a message that contains a CR or LF outside of a CRLF is rejected, because such a message can hide a second message (SMTP smuggling). `AllowBareNewlines` turns the check off.
 - **Limits**: `MaxConcurrentSessions` (100), `MaxRcptToCount` (10), `MaxAuthenticationAttempts` (3), `MaxRetryCount` (5), `CommandWaitTimeout` (5 minutes) and the `SessionTimeout` of an endpoint (2 minutes) limit what a single client can use.

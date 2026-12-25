@@ -31,7 +31,8 @@ namespace SampleApp.Examples
 
             var serverTask = server.RunAsync(_cancellationTokenSource.Token);
 
-            SampleMailClient.Send(recipients: 1000);
+            // a message may have 10 recipients unless MaxRcptToCount says otherwise
+            SampleMailClient.Send(recipients: 5);
 
             serverTask.WaitWithoutException();
         }

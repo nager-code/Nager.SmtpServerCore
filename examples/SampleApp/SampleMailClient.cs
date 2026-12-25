@@ -35,6 +35,11 @@ namespace SampleApp
 
             using var client = new SmtpClientEx();
 
+            // The examples use a certificate that nobody has signed (SampleCertificate). A client that sends real mail
+            // must not accept every certificate: whoever answers could then read the password and the mail.
+            client.ServerCertificateValidationCallback = (_, _, _, _) => true;
+            client.CheckCertificateRevocation = false;
+
             client.Connect("localhost", port, useSsl);
 
             if (user != null && password != null)

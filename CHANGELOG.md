@@ -68,6 +68,7 @@
 
 ### Fixed
 
+- The examples run without any setup: the secure examples read their certificate from a path on the machine of the original author, they create one for `localhost` now. The example that `Program.cs` starts sent a message to 1,000 recipients and ended with "Too many recipients" since the limit of 10 exists. The setting of `ServicePointManager`, which has no effect on a connection of today, has been removed; the client of the examples accepts the certificate of the examples and says why a real client must not.
 - A session was marked as authenticated after the `235` had been written. A client that looked at the session right after the reply, e.g. a test through `ISessionContext.Authentication`, could find it not authenticated yet. The session is authenticated when the client is told so.
 - `MaxMessageSize` is the size of the content of a message. Until now everything that had arrived counted: the end of the message (5 bytes) and a command that the client sent right after it, so a message of the size that the server announces with `SIZE` was rejected with `552`, and whether a message near the limit was accepted depended on how its packets arrived. No message that was accepted before is rejected now.
 - A connection that failed while a message was received, or while the reply to it was written, was reported as a failure of the message store (`ResponseException` with `554`, an error in the log).
