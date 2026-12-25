@@ -59,6 +59,7 @@ await smtpServer.StopAsync(gracePeriod.Token);
 ```
 
 A server is used once: stopping it is final, also when it is stopped while it starts or before it has been started.
+`ShutdownTask` completes when the server no longer listens, which includes a server that never did: one that could not be started or has been stopped before.
 
 The message store is required, a server does not accept messages that nobody stores.
 Use `MessageStore.Null` for a server that is meant to discard every message, e.g. in a test.

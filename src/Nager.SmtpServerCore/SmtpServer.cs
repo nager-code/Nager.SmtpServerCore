@@ -260,8 +260,24 @@ namespace Nager.SmtpServerCore
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
-            ValidateOptions();
-            _serviceSource.Validate();
+            try
+            {
+                ValidateOptions();
+                _serviceSource.Validate();
+            }
+            catch
+            {
+                lock (_gate)
+                {
+                    if (_started == false)
+                    {
+                        // the server could not be started, whoever waits for its shutdown is told
+                        _shutdownTask.TrySetResult(true);
+                    }
+                }
+
+                throw;
+            }
 
             TaskCompletionSource stopped;
 
@@ -447,6 +463,13 @@ namespace Nager.SmtpServerCore
                 // a start that has not opened its endpoints yet finds the task of this server and is stopped by the token,
                 // one that comes later finds this
                 _stopRequested = true;
+
+                if (_started == false)
+                {
+                    // The server does not listen and never will: it is shut down, whoever waits for that is told.
+                    // The shutdown of a server that has been started is reported when its endpoints have been closed.
+                    _shutdownTask.TrySetResult(true);
+                }
             }
 
             try
@@ -576,6 +599,7 @@ namespace Nager.SmtpServerCore
 
         /// <summary>
         /// The task that completes when the server has shutdown and stopped accepting new sessions, or when it could not be started.
+        /// It completes as well when the server is stopped or disposed before it has been started.
         /// </summary>
         public Task ShutdownTask => ShutdownSource.Task;
 

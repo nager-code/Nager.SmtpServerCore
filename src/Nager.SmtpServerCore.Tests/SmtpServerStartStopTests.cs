@@ -1,4 +1,5 @@
-﻿using Nager.SmtpServerCore.Net;
+﻿using Microsoft.Extensions.DependencyInjection;
+using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Storage;
 using Nager.SmtpServerCore.Tests.Helpers;
 using System;
@@ -315,6 +316,111 @@ namespace Nager.SmtpServerCore.Tests
             await started.Server.RunAsync(Cancellation).WaitAsync(WaitTimeout, Cancellation);
 
             Assert.True(started.Port == 0, "an endpoint has been opened");
+        }
+
+        public enum HowTheServerIsStopped
+        {
+            Shutdown,
+            StopAsync,
+            Dispose,
+        }
+
+        [Theory]
+        [InlineData(HowTheServerIsStopped.Shutdown)]
+        [InlineData(HowTheServerIsStopped.StopAsync)]
+        [InlineData(HowTheServerIsStopped.Dispose)]
+        public async Task ShutdownTask_OfAServerThatIsStoppedBeforeItHasBeenStarted_Completes(HowTheServerIsStopped how)
+        {
+            using var started = new StartedServer();
+
+            // the stop wins the race against the start, e.g. Ctrl+C right after the launch
+            switch (how)
+            {
+                case HowTheServerIsStopped.Shutdown:
+                    started.Server.Shutdown();
+                    break;
+
+                case HowTheServerIsStopped.StopAsync:
+                    await started.Server.StopAsync(Cancellation);
+                    break;
+
+                default:
+                    started.Server.Dispose();
+                    break;
+            }
+
+            // The server does not listen and never will. An application that waits for that, as the shutdown example does with
+            // 'server.Shutdown(); await server.ShutdownTask;', waited for ever.
+            Assert.True(started.Server.ShutdownTask.IsCompleted, "the server does not listen and never will, ShutdownTask has to say so");
+
+            if (how != HowTheServerIsStopped.Dispose)
+            {
+                // and it stays that way when the code that starts the server gets to it
+                await started.Server.RunAsync(Cancellation).WaitAsync(WaitTimeout, Cancellation);
+
+                Assert.True(started.Server.ShutdownTask.IsCompleted);
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ShutdownTask_OfAServerThatCannotBeStarted_Completes(bool withoutAnEndpoint)
+        {
+            // the server has no endpoint to listen on, or no store for its messages
+            var options = new SmtpServerOptionsBuilder().ServerName("localhost");
+
+            if (withoutAnEndpoint == false)
+            {
+                options.Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint));
+            }
+
+            await using var noServices = new ServiceCollection().BuildServiceProvider();
+
+            using var server = withoutAnEndpoint
+                ? new SmtpServer(options.Build(), new SmtpServerServices { MessageStore = MessageStore.Null })
+                : new SmtpServer(options.Build(), noServices);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync(Cancellation));
+
+            // as it does when an endpoint cannot be opened: the server does not listen
+            Assert.True(server.ShutdownTask.IsCompleted, "the server could not be started, ShutdownTask has to say so");
+        }
+
+        [Fact]
+        public async Task StartThatFails_ClosesTheEndpointsThatItHasOpened()
+        {
+            using var otherApplication = new TcpListener(IPAddress.Loopback, 0);
+            otherApplication.Start();
+            var occupiedEndpoint = (IPEndPoint)otherApplication.LocalEndpoint;
+
+            var listenerFactory = new EndpointListenerFactory();
+            var opened = new System.Collections.Generic.List<int>();
+            var closed = new System.Collections.Generic.List<int>();
+
+            listenerFactory.EndpointStarted += (_, args) => opened.Add(((IPEndPoint)args.LocalEndPoint).Port);
+            listenerFactory.EndpointStopped += (_, args) => closed.Add(((IPEndPoint)args.LocalEndPoint).Port);
+
+            // the first endpoint can be opened, the second one cannot
+            var options = new SmtpServerOptionsBuilder()
+                .ServerName("localhost")
+                .Endpoint(endpoint => endpoint.Endpoint(TestServer.LoopbackEndpoint))
+                .Endpoint(endpoint => endpoint.Endpoint(occupiedEndpoint))
+                .Build();
+
+            using var server = new SmtpServer(options, new SmtpServerServices { MessageStore = MessageStore.Null, EndpointListenerFactory = listenerFactory });
+
+            await Assert.ThrowsAnyAsync<SocketException>(() => server.StartAsync(Cancellation));
+
+            // a server that could not be started does not keep a port
+            var port = Assert.Single(opened);
+
+            Assert.Equal(opened, closed);
+            Assert.False(await CanConnectAsync(port), "the endpoint that has been opened is still open");
+            Assert.True(server.ShutdownTask.IsCompleted);
+
+            // and there is nothing to stop
+            await server.StopAsync(Cancellation).WaitAsync(WaitTimeout, Cancellation);
         }
 
         [Fact]
