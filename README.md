@@ -145,6 +145,8 @@ A read that waits for the client ends with the session (its timeout, the stop of
 and when the client sends nothing for the `CommandWaitTimeout`.
 The client gets the reply of the store when it has sent the complete message. A store that answers earlier, e.g. because it does not want
 the message at all, leaves the rest to the server.
+The stream belongs to the server. A store does not have to release it, and one that does (`using`, `await using`) may do so whenever it gets to it,
+also in a task of its own after it has returned.
 
 A store that derives from `MessageStore` gets the complete message in memory instead:
 

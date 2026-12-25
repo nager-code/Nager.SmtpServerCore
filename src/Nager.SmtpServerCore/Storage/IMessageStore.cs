@@ -26,7 +26,8 @@ namespace Nager.SmtpServerCore.Storage
         /// sends nothing for as long as the server waits for a command: let that exception pass and store nothing. A read that waits
         /// for the client ends with an <see cref="OperationCanceledException"/> when the session is cancelled, whatever token it has
         /// been given. The stream can only be read during the call and by one reader at a time, asynchronously if possible: a read
-        /// that is still waiting when the call returns is ended.</param>
+        /// that is still waiting when the call returns is ended. The stream belongs to the server, the store does not have to
+        /// release it. A store that does may do so whenever it gets to it, also after the call has returned.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The response code to return that indicates the result of the message being saved.</returns>
         /// <remarks>

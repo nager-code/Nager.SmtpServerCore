@@ -53,7 +53,11 @@ namespace Nager.SmtpServerCore.IO
         // one read at a time, and the session has to know when the store has left the connection
         readonly Lock _gate = new Lock();
         bool _reading;
+        bool _readingForTheSession;
         TaskCompletionSource? _readEnded;
+
+        // The timer belongs to whoever reads. It is released by the session alone, between two reads: when it has taken the message
+        // away from the store and when it has read what was left of it.
         ITimer? _idleTimer;
 
         // the content starts at the beginning of a line, as if a line break preceded it: a dot and a line break end it right away
@@ -235,6 +239,7 @@ namespace Nager.SmtpServerCore.IO
 
         /// <summary>
         /// Takes the message away from the store: it cannot read any more, and a read that it left behind is ended.
+        /// The session calls this once, when the store has returned.
         /// </summary>
         /// <returns>A task that completes when nobody reads the connection through this stream any more.</returns>
         /// <remarks>
@@ -268,26 +273,23 @@ namespace Nager.SmtpServerCore.IO
         }
 
         /// <inheritdoc />
-        public override async ValueTask DisposeAsync()
-        {
-            await CloseAsync().ConfigureAwait(false);
-
-            await base.DisposeAsync().ConfigureAwait(false);
-        }
-
-        /// <inheritdoc />
+        /// <remarks>
+        /// This is the store that releases the stream, whenever it gets to it: also after it has returned, in a task of its own, while
+        /// the session reads what is left of the message. It ends a read of the store. It does not touch a read of the session and
+        /// nothing that such a read works with.
+        /// </remarks>
         protected override void Dispose(bool disposing)
         {
-            bool reading;
+            bool readOfTheStore;
 
             lock (_gate)
             {
-                // the store has nothing more to read, the connection belongs to the session again
+                // the store has nothing more to read
                 _closed = true;
-                reading = _reading;
+                readOfTheStore = _reading && _readingForTheSession == false;
             }
 
-            if (reading)
+            if (readOfTheStore)
             {
                 // a read that still waits for the client has nobody to return its bytes to
                 _reader.CancelPendingRead();
@@ -314,6 +316,7 @@ namespace Nager.SmtpServerCore.IO
                 }
 
                 _reading = true;
+                _readingForTheSession = discard;
             }
         }
 
@@ -391,13 +394,15 @@ namespace Nager.SmtpServerCore.IO
                 remaining = TimeSpan.Zero;
             }
 
-            if (_idleTimer == null)
+            var timer = _idleTimer;
+
+            if (timer == null)
             {
-                _idleTimer = _timeProvider.CreateTimer(static reader => ((PipeReader)reader!).CancelPendingRead(), _reader, remaining, Timeout.InfiniteTimeSpan);
+                _idleTimer = timer = _timeProvider.CreateTimer(static reader => ((PipeReader)reader!).CancelPendingRead(), _reader, remaining, Timeout.InfiniteTimeSpan);
             }
             else
             {
-                _idleTimer.Change(remaining, Timeout.InfiniteTimeSpan);
+                timer.Change(remaining, Timeout.InfiniteTimeSpan);
             }
 
             try
@@ -406,7 +411,7 @@ namespace Nager.SmtpServerCore.IO
             }
             finally
             {
-                _idleTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             }
         }
 

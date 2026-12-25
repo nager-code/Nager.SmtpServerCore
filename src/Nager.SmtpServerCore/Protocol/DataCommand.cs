@@ -91,7 +91,7 @@ namespace Nager.SmtpServerCore.Protocol
             finally
             {
                 // the store has nothing more to read, whatever it kept: also not with a read that it left behind
-                await message.DisposeAsync().ConfigureAwait(false);
+                await message.CloseAsync().ConfigureAwait(false);
             }
 
             if (failure is SmtpResponseException { IsQuitRequested: true } && message.Fault == null && message.Rejection == null)
