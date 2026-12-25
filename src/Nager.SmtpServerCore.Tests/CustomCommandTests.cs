@@ -239,9 +239,12 @@ namespace Nager.SmtpServerCore.Tests
 
             var definition = new SmtpCommandDefinition("XABORT", SmtpSessionStates.WithinTransaction, _ => new DelegatingCommand("XABORT", async (context, cancellationToken) =>
             {
-                await context.WriteReplyAsync(succeed ? SmtpResponse.Ok : new SmtpResponse(SmtpReplyCode.TransactionFailed, "not now"), cancellationToken);
+                // the test changes its mind as soon as it has the reply, the command must not look twice
+                var succeeded = succeed;
 
-                return succeed;
+                await context.WriteReplyAsync(succeeded ? SmtpResponse.Ok : new SmtpResponse(SmtpReplyCode.TransactionFailed, "not now"), cancellationToken);
+
+                return succeeded;
             }))
             {
                 NextState = SmtpSessionStates.WaitingForMail,
