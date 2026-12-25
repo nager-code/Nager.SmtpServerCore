@@ -62,6 +62,7 @@
 
 ### Fixed
 
+- About one of a thousand sessions that were cancelled right after a reply (the session timeout elapsed, or the server stopped) was closed without the `421`. The writer of the connection cancels a flush through a token of its own; a cancellation that came at the moment at which the reply was written stayed pending and hit the farewell instead, which was dropped without an exception. `WriteReplyAsync` now sends a reply whose flush ended that way. Found by a test that failed in one of about ten runs of the suite; 18,000 sessions that are cancelled right after a reply now all get their farewell, before the fix 1 to 15 of 6,000 did not.
 - A session that was cancelled between two commands got its farewell, but the application was not told: `ISessionContext.ResponseException` was only raised when the cancellation met the session a moment later, while it waited for the next command. Which of the two happened was a matter of microseconds.
 - An endpoint that was built without `Port` or `Endpoint` let `StartAsync` fail with a `NullReferenceException`, it is reported as an `InvalidOperationException` that names the reason.
 - `RCPT TO:<Postmaster>` was rejected, RFC 5321 requires a server to accept the postmaster without a domain. The recipient is passed on with the user as written and an empty host, `AsAddress` returns it without an `@` and `new Mailbox(address)` accepts an address without an `@`.

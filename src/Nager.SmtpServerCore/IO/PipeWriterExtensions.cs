@@ -57,7 +57,31 @@ namespace Nager.SmtpServerCore.IO
 
             writer.WriteLine($"{(int)response.ReplyCode} {response.Message}");
 
-            return writer.FlushAsync(cancellationToken);
+            return writer.FlushReplyAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// Sends what has been written to the client.
+        /// </summary>
+        /// <param name="writer">The writer to perform the operation on.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>A task which performs the operation.</returns>
+        /// <remarks>
+        /// The writer of a stream cancels a flush through a token of its own (<see cref="PipeWriter.CancelPendingFlush"/>). When the token of a
+        /// flush is cancelled at the moment at which the flush is done, that cancellation stays pending and hits the next flush: it returns
+        /// without an exception and without having sent anything. That next flush is the farewell of a session that has been cancelled.
+        /// </remarks>
+        internal static async ValueTask<FlushResult> FlushReplyAsync(this PipeWriter writer, CancellationToken cancellationToken)
+        {
+            var result = await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+
+            if (result.IsCanceled)
+            {
+                // the pending cancellation is used up and the reply is still in the buffer of the writer
+                result = await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return result;
         }
     }
 }

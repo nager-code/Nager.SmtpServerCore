@@ -57,7 +57,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             session.Pipe.Output.WriteLine($"250 {output[output.Length - 1]}");
 
-            await session.Pipe.Output.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await session.Pipe.Output.FlushReplyAsync(cancellationToken).ConfigureAwait(false);
 
             return true;
         }

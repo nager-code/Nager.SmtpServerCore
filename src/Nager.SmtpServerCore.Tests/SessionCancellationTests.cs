@@ -261,5 +261,50 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal(SmtpReplyCode.ServiceUnavailable, Assert.Single(server.ResponseExceptions).Response.ReplyCode);
             Assert.True(server.Faults.IsEmpty, server.DescribeFaults());
         }
+
+        /// <summary>
+        /// Writes its reply and leaves the writer of the connection as it is after a flush whose token was cancelled
+        /// at the moment at which the flush was done.
+        /// </summary>
+        sealed class ReplyWithALateCancellationCommand : SmtpCommand
+        {
+            public ReplyWithALateCancellationCommand() : base("XLATE")
+            {
+            }
+
+            public override async Task<bool> ExecuteAsync(SmtpCommandContext context, CancellationToken cancellationToken)
+            {
+                await context.WriteReplyAsync(SmtpResponse.Ok, cancellationToken);
+
+                context.Pipe.Output.CancelPendingFlush();
+
+                return true;
+            }
+        }
+
+        [Fact]
+        public async Task SessionCancelledAtTheMomentItsReplyIsWritten_IsStillToldThatItHasBeenCancelled()
+        {
+            var definition = new SmtpCommandDefinition("XLATE", SmtpSessionStates.Any, _ => new ReplyWithALateCancellationCommand());
+
+            await using var server = TestServer.Start(options: options => options.Command(definition));
+
+            Task? stop = null;
+
+            server.Server.SessionCreated += (_, args) => args.Context.CommandExecuted += (_, _) => stop ??= server.Server.StopAsync(new CancellationToken(true));
+
+            using var client = await server.ConnectAndReadGreetingAsync();
+
+            Assert.Equal("250 Ok", await client.CommandAsync("XLATE"));
+
+            // About one of a thousand sessions whose timeout elapsed right after a reply was closed without a word:
+            // the cancellation was too late for the reply and hit the farewell instead.
+            Assert.Equal(SessionCancelled, await client.ReadReplyAsync());
+            Assert.Null(await client.ReadReplyAsync());
+
+            await stop!.WaitAsync(Cancellation);
+
+            Assert.True(server.Faults.IsEmpty, server.DescribeFaults());
+        }
     }
 }
