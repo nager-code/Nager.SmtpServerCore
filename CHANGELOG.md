@@ -67,6 +67,7 @@
 
 ### Fixed
 
+- A session was marked as authenticated after the `235` had been written. A client that looked at the session right after the reply, e.g. a test through `ISessionContext.Authentication`, could find it not authenticated yet. The session is authenticated when the client is told so.
 - `MaxMessageSize` is the size of the content of a message. Until now everything that had arrived counted: the end of the message (5 bytes) and a command that the client sent right after it, so a message of the size that the server announces with `SIZE` was rejected with `552`, and whether a message near the limit was accepted depended on how its packets arrived. No message that was accepted before is rejected now.
 - A connection that failed while a message was received, or while the reply to it was written, was reported as a failure of the message store (`ResponseException` with `554`, an error in the log).
 - A message store that could not be resolved was answered with `554` right after the `354`, and the message that the client then sent was read as commands. The message is read first.

@@ -110,10 +110,11 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
+            // The session is authenticated when the client is told so, not a moment later. A mechanism can only succeed with a user.
+            session.Authentication = new AuthenticationContext(result.User!);
+
             await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationSuccessful, cancellationToken).ConfigureAwait(false);
 
-            // a mechanism can only succeed with a user
-            session.Authentication = new AuthenticationContext(result.User!);
             session.RaiseSessionAuthenticated();
 
             return true;
