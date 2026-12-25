@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Protocol;
+using Nager.SmtpServerCore.Text;
 using System;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
@@ -144,7 +145,7 @@ namespace Nager.SmtpServerCore.Diagnostics
                 return;
             }
 
-            LogCommandRejected(context.SessionId, replyCode, exception.Response.Message);
+            LogCommandRejected(context.SessionId, replyCode, SingleLine.Escape(exception.Response.Message));
         }
 
         internal void Authenticated(SmtpSessionContext context, string method, string? user, bool? succeeded)
@@ -152,6 +153,10 @@ namespace Nager.SmtpServerCore.Diagnostics
             var outcome = succeeded switch { true => "success", false => "failure", null => "error" };
 
             _instruments.Authentications.Add(1, SmtpServerInstruments.Outcome(outcome), new System.Collections.Generic.KeyValuePair<string, object?>("smtp.auth.mechanism", method));
+
+            // The name is what the client sent. With a line break in it, a client could write a log entry of its own choice,
+            // e.g. the successful login of somebody else.
+            user = SingleLine.Escape(user);
 
             if (succeeded == true)
             {
@@ -193,7 +198,7 @@ namespace Nager.SmtpServerCore.Diagnostics
             if (exception is SmtpResponseException responseException)
             {
                 activity.SetTag("smtp.response.status_code", (int)responseException.Response.ReplyCode);
-                activity.SetStatus(ActivityStatusCode.Error, responseException.Response.Message);
+                activity.SetStatus(ActivityStatusCode.Error, SingleLine.Escape(responseException.Response.Message));
             }
             else
             {
@@ -221,7 +226,7 @@ namespace Nager.SmtpServerCore.Diagnostics
                 }
                 else if (replyCode >= 400)
                 {
-                    activity.SetStatus(ActivityStatusCode.Error, response.Message);
+                    activity.SetStatus(ActivityStatusCode.Error, SingleLine.Escape(response.Message));
                 }
             }
 

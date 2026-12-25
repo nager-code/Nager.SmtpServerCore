@@ -1,6 +1,7 @@
 ﻿using Nager.SmtpServerCore.Authentication;
 using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.IO;
+using Nager.SmtpServerCore.Text;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -50,12 +51,13 @@ namespace Nager.SmtpServerCore.Protocol
 
             var output = new[] { GetGreeting(session) }.Union(GetExtensions(context)).ToArray();
 
+            // every line of the reply is one line, also one of a class that derives from this command
             for (var i = 0; i < output.Length - 1; i++)
             {
-                session.Pipe.Output.WriteLine($"250-{output[i]}");
+                session.Pipe.Output.WriteLine($"250-{SingleLine.WithoutControlCharacters(output[i])}");
             }
 
-            session.Pipe.Output.WriteLine($"250 {output[output.Length - 1]}");
+            session.Pipe.Output.WriteLine($"250 {SingleLine.WithoutControlCharacters(output[output.Length - 1])}");
 
             await session.Pipe.Output.FlushReplyAsync(cancellationToken).ConfigureAwait(false);
 

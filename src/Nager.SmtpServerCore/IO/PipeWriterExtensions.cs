@@ -1,4 +1,5 @@
 ﻿using Nager.SmtpServerCore.Protocol;
+using Nager.SmtpServerCore.Text;
 using System;
 using System.IO.Pipelines;
 using System.Text;
@@ -55,7 +56,9 @@ namespace Nager.SmtpServerCore.IO
         {
             ArgumentNullException.ThrowIfNull(writer);
 
-            writer.WriteLine($"{(int)response.ReplyCode} {response.Message}");
+            // A reply is one line. A message that was built with text of the client must not start a second reply:
+            // the client would take it for the reply to its next command.
+            writer.WriteLine($"{(int)response.ReplyCode} {SingleLine.WithoutControlCharacters(response.Message)}");
 
             return writer.FlushReplyAsync(cancellationToken);
         }
