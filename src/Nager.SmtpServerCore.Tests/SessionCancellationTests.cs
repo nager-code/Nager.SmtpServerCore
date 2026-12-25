@@ -6,6 +6,8 @@ using Nager.SmtpServerCore.Tests.Mocks;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -40,6 +42,36 @@ namespace Nager.SmtpServerCore.Tests
 
                 return string.Join(", ", _events);
             }
+        }
+
+        /// <summary>
+        /// Starts a server whose endpoint speaks TLS from the first byte, or not at all.
+        /// </summary>
+        static TestServer Start(bool tls, X509Certificate2 certificate, Action<TestServices>? services = null)
+        {
+            return TestServer.Start(
+                endpoint =>
+                {
+                    if (tls)
+                    {
+                        endpoint.Certificate(certificate).IsSecure(true);
+                    }
+                },
+                services);
+        }
+
+        static async Task<TestClient> ConnectAndReadGreetingAsync(TestServer server, bool tls)
+        {
+            var client = await server.ConnectAsync();
+
+            if (tls)
+            {
+                await client.UpgradeToTlsAsync();
+            }
+
+            Assert.StartsWith("220 ", await client.ReadReplyAsync());
+
+            return client;
         }
 
         [Fact]
@@ -107,13 +139,16 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal("cancelled", await outcome.GetAsync());
         }
 
-        [Fact]
-        public async Task SessionThatIsCancelledBetweenTwoCommands_DoesNotExecuteTheNextOne()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SessionThatIsCancelledBetweenTwoCommands_DoesNotExecuteTheNextOne(bool tls)
         {
             var executing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            await using var server = TestServer.Start();
+            using var certificate = TestServer.CreateCertificate();
+            await using var server = Start(tls, certificate);
             var outcome = new Outcome(server.Server);
 
             // the first command waits in a handler of the application while the server is stopped
@@ -123,7 +158,7 @@ namespace Nager.SmtpServerCore.Tests
                 release.Task.Wait(TimeSpan.FromSeconds(5));
             };
 
-            using var client = await server.ConnectAndReadGreetingAsync();
+            using var client = await ConnectAndReadGreetingAsync(server, tls);
             await client.SendAsync("NOOP\r\nNOOP\r\n");
             await executing.Task.WaitAsync(Cancellation);
 
@@ -138,8 +173,9 @@ namespace Nager.SmtpServerCore.Tests
 
             await stop;
 
-            Assert.Equal(SessionCancelled, replies[^1]);
-            Assert.True(replies.Count <= 2, "the second command has been executed: " + string.Join(" | ", replies));
+            // The reply to the first command is written when the session has been cancelled already. With TLS it was encrypted and
+            // then not sent, and the client could not read the farewell that followed the missing record: it got an error of TLS.
+            Assert.Equal(["250 Ok", SessionCancelled], replies);
             Assert.Equal("cancelled", await outcome.GetAsync());
         }
 
@@ -304,6 +340,129 @@ namespace Nager.SmtpServerCore.Tests
 
             await stop!.WaitAsync(Cancellation);
 
+            Assert.True(server.Faults.IsEmpty, server.DescribeFaults());
+        }
+
+        static async Task<List<string>> ReadAllRepliesAsync(TestClient client)
+        {
+            var replies = new List<string>();
+
+            while (await client.ReadReplyAsync() is { } reply)
+            {
+                replies.Add(reply);
+            }
+
+            return replies;
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SessionCancelledWhileACommandIsRejected_IsStillToldThatItHasBeenCancelled(bool tls)
+        {
+            using var certificate = TestServer.CreateCertificate();
+            await using var server = Start(tls, certificate);
+            var outcome = new Outcome(server.Server);
+
+            Task? stop = null;
+
+            // the session is cancelled while it tells the application about the command that it rejects
+            server.Server.SessionCreated += (_, args) => args.Context.ResponseException += (_, _) => stop ??= server.Server.StopAsync(new CancellationToken(true));
+
+            using var client = await ConnectAndReadGreetingAsync(server, tls);
+            await client.SendAsync("BOGUS\r\n");
+
+            // the reply to the command was on its way when the session was cancelled, the connection was closed without either of the two
+            Assert.Equal(["502 Unrecognized command, 4 retry(ies) remaining.", SessionCancelled], await ReadAllRepliesAsync(client));
+
+            await stop!.WaitAsync(Cancellation);
+
+            Assert.Equal("cancelled", await outcome.GetAsync());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SessionCancelledWhileAMessageIsRejected_IsStillToldSo(bool tls)
+        {
+            using var certificate = TestServer.CreateCertificate();
+            await using var server = Start(tls, certificate, services => services.Add(MessageStore.Null));
+
+            Task? stop = null;
+
+            server.Server.SessionCreated += (_, args) => args.Context.ResponseException += (_, _) => stop ??= server.Server.StopAsync(new CancellationToken(true));
+
+            using var client = await ConnectAndReadGreetingAsync(server, tls);
+
+            // a message with a line feed that is not part of a line break is rejected when the client has sent all of it
+            Assert.StartsWith("554 ", await client.SendMessageAsync("Subject: test\r\n\nbare"));
+            Assert.Equal(SessionCancelled, await client.ReadReplyAsync());
+            Assert.Null(await client.ReadReplyAsync());
+
+            await stop!.WaitAsync(Cancellation);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SessionCancelledWhileItAnswersQuit_SendsOneFarewell(bool tls)
+        {
+            using var certificate = TestServer.CreateCertificate();
+            await using var server = Start(tls, certificate);
+            var outcome = new Outcome(server.Server);
+
+            Task? stop = null;
+
+            // the session is cancelled after QUIT has been read and before it is answered
+            server.Server.SessionCreated += (_, args) => args.Context.CommandExecuting += (_, e) =>
+            {
+                if (e.Command is QuitCommand)
+                {
+                    stop ??= server.Server.StopAsync(new CancellationToken(true));
+                }
+            };
+
+            using var client = await ConnectAndReadGreetingAsync(server, tls);
+            await client.SendAsync("QUIT\r\n");
+
+            // the client said goodbye and is answered for that, "421 The session has been cancelled." followed it
+            Assert.Equal(["221 bye"], await ReadAllRepliesAsync(client));
+
+            await stop!.WaitAsync(Cancellation);
+
+            Assert.Equal("cancelled", await outcome.GetAsync());
+        }
+
+        [Fact]
+        public async Task CancelledSession_WhoseClientIsGone_IsNotReportedAsFaulted()
+        {
+            var saving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var messageStore = new DelegatingTestMessageStore(async cancellationToken =>
+            {
+                saving.SetResult();
+
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            });
+
+            await using var server = TestServer.Start(services: services => services.Add(messageStore));
+            var outcome = new Outcome(server.Server);
+
+            var client = await server.ConnectAndReadGreetingAsync();
+            await client.BeginMessageAsync();
+            await client.SendAsync("Subject: test\r\n\r\nHello\r\n.\r\n");
+            await saving.Task.WaitAsync(Cancellation);
+
+            // the client gives up while the store is busy: its own timeout elapsed, its process was killed, a firewall sent a reset
+            client.Socket.LingerState = new LingerOption(true, 0);
+            client.Dispose();
+
+            await Task.Delay(200, Cancellation);
+
+            await server.Server.StopAsync(new CancellationToken(true));
+
+            // The farewell could not be written. It is a courtesy: the session has been cancelled, and that is how it ended.
+            Assert.Equal("cancelled", await outcome.GetAsync());
             Assert.True(server.Faults.IsEmpty, server.DescribeFaults());
         }
     }

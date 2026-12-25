@@ -62,6 +62,8 @@ namespace Nager.SmtpServerCore
 
             while (retries-- > 0 && context.IsQuitRequested == false)
             {
+                SmtpResponseException? rejection = null;
+
                 try
                 {
                     if (cancellationToken.IsCancellationRequested)
@@ -97,38 +99,77 @@ namespace Nager.SmtpServerCore
 
                     retries = _context.ServerOptions.MaxRetryCount;
                 }
-                catch (SmtpResponseException responseException) when (responseException.IsQuitRequested)
-                {
-                    context.RaiseResponseException(responseException);
-
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        // the session has been cancelled while it waited for the client, nothing can be written with its token any more
-                        await WriteFarewellAsync(context, responseException.Response).ConfigureAwait(false);
-
-                        cancellationToken.ThrowIfCancellationRequested();
-                    }
-
-                    await context.Pipe.Output.WriteReplyAsync(responseException.Response, cancellationToken).ConfigureAwait(false);
-
-                    context.IsQuitRequested = true;
-                }
                 catch (SmtpResponseException responseException)
                 {
-                    context.RaiseResponseException(responseException);
-
-                    var response = CreateErrorResponse(responseException.Response, retries);
-
-                    await context.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
+                    // The reply is written below. An exception that is thrown in here passes by the handler for the cancellation
+                    // of the session, and a session that is cancelled while its reply is written would be closed without a word.
+                    rejection = responseException;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    // the session has been cancelled while it executed a command
-                    await WriteFarewellAsync(context, SessionCancelled).ConfigureAwait(false);
+                    // The session has been cancelled while it executed a command. A client that has said goodbye itself gets the
+                    // reply to that, which is waiting to be sent: one farewell is enough.
+                    if (context.IsQuitRequested)
+                    {
+                        await FlushFarewellAsync(context).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await WriteFarewellAsync(context, SessionCancelled).ConfigureAwait(false);
+                    }
 
                     // the session is reported as cancelled, whether the client has been told or not
                     throw;
                 }
+
+                if (rejection != null)
+                {
+                    await ReplyAsync(context, rejection, retries, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Tells the client that its command has not been executed, or that its session ends.
+        /// </summary>
+        /// <param name="context">The session context.</param>
+        /// <param name="exception">The exception with the reply.</param>
+        /// <param name="retries">The number of commands that the client may still get wrong.</param>
+        /// <param name="cancellationToken">The cancellation token of the session.</param>
+        /// <returns>A task that completes when the client has been told.</returns>
+        static async Task ReplyAsync(SmtpSessionContext context, SmtpResponseException exception, int retries, CancellationToken cancellationToken)
+        {
+            context.RaiseResponseException(exception);
+
+            var response = exception.IsQuitRequested ? exception.Response : CreateErrorResponse(exception.Response, retries);
+
+            try
+            {
+                await context.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The session has been cancelled, while it waited for the client or just now, and nothing can be written with its
+                // token any more. The reply is waiting to be sent. It is the farewell when the session ends with it, otherwise
+                // the client is told that the session does not go on.
+                if (exception.IsQuitRequested)
+                {
+                    await FlushFarewellAsync(context).ConfigureAwait(false);
+                }
+                else
+                {
+                    await WriteFarewellAsync(context, SessionCancelled).ConfigureAwait(false);
+                }
+
+                throw;
+            }
+
+            if (exception.IsQuitRequested)
+            {
+                // a session that has been cancelled is reported as cancelled, also when its connection took the reply without looking at the token
+                cancellationToken.ThrowIfCancellationRequested();
+
+                context.IsQuitRequested = true;
             }
         }
 
@@ -138,17 +179,39 @@ namespace Nager.SmtpServerCore
         /// <param name="context">The session context.</param>
         /// <param name="response">The last reply of the session.</param>
         /// <returns>A task that completes when the reply has been written or the client did not read it in time.</returns>
-        static async Task WriteFarewellAsync(SmtpSessionContext context, SmtpResponse response)
+        static Task WriteFarewellAsync(SmtpSessionContext context, SmtpResponse response)
+        {
+            try
+            {
+                context.Pipe.Output.WriteReply(response);
+            }
+            catch (Exception)
+            {
+                // nothing can be written to the connection any more, the session ends as it would have ended with the farewell
+                return Task.CompletedTask;
+            }
+
+            return FlushFarewellAsync(context);
+        }
+
+        /// <summary>
+        /// Sends what is waiting to be sent, although the token of the session has been cancelled.
+        /// </summary>
+        /// <param name="context">The session context.</param>
+        /// <returns>A task that completes when the client has what the server wrote, or did not read it in time.</returns>
+        static async Task FlushFarewellAsync(SmtpSessionContext context)
         {
             // the client gets a moment to receive the farewell, a client that does not read what the server sends must not keep the session alive
             using var farewellTimeout = new CancellationTokenSource(FarewellTimeout, context.TimeProvider);
 
             try
             {
-                await context.Pipe.Output.WriteReplyAsync(response, farewellTimeout.Token).ConfigureAwait(false);
+                await context.Pipe.Output.FlushReplyAsync(farewellTimeout.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (Exception)
             {
+                // The client does not read, or it is gone: the farewell is a courtesy. How the session ended has been decided
+                // before, a session that has been cancelled is not turned into one that failed.
             }
         }
 

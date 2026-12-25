@@ -68,6 +68,10 @@
 
 ### Fixed
 
+- With TLS, a client could get an error of TLS in place of the `421` of a session that was cancelled. A reply that was written when the session had been cancelled already (a command that took its time and did not look at the token) was encrypted and then not sent, and the client cannot read what follows a missing record. Such a reply is not started any more, it is sent together with the farewell.
+- A session that was cancelled while a reply to a rejected command or a rejected message was written (`501`, `554`, ...) was closed without that reply and without `421`.
+- A session that was cancelled while it answered QUIT sent `221` and `421`. The client gets its `221`.
+- A cancelled session whose client was gone was reported as faulted (`SessionFaulted`, with the `IOException` of the farewell that could not be written). The farewell is a courtesy, the session is reported as cancelled.
 - A session could end without a reply when a command arrived at the moment at which the server stopped waiting for it (`CommandWaitTimeout`): the timeout came too late for that command, ended the wait for the next one instead, and that was taken for the end of the connection. It happened to about 3 of 1000 sessions with a command at that moment. Such a wait goes on now, only its own token ends it.
 - `MaxMessageSize` was compared with everything that had arrived when a command was read. A client that sent its commands and a message within the limit in one packet, which PIPELINING allows, got `552` for its MAIL command and lost its session. The limit applies to the content of a message only, a command is limited by `MaxLineLength`.
 - A command that arrives together with the end of the connection is executed, a connection of the application (`IEndpointListener`) can deliver both at once.

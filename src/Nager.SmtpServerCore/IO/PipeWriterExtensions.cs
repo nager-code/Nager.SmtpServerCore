@@ -56,11 +56,21 @@ namespace Nager.SmtpServerCore.IO
         {
             ArgumentNullException.ThrowIfNull(writer);
 
+            writer.WriteReply(response);
+
+            return writer.FlushReplyAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// Writes a reply without sending it, <see cref="FlushReplyAsync"/> sends it.
+        /// </summary>
+        /// <param name="writer">The writer to perform the operation on.</param>
+        /// <param name="response">The response to write.</param>
+        internal static void WriteReply(this PipeWriter writer, SmtpResponse response)
+        {
             // A reply is one line. A message that was built with text of the client must not start a second reply:
             // the client would take it for the reply to its next command.
             writer.WriteLine($"{(int)response.ReplyCode} {SingleLine.WithoutControlCharacters(response.Message)}");
-
-            return writer.FlushReplyAsync(cancellationToken);
         }
 
         /// <summary>
@@ -76,6 +86,11 @@ namespace Nager.SmtpServerCore.IO
         /// </remarks>
         internal static async ValueTask<FlushResult> FlushReplyAsync(this PipeWriter writer, CancellationToken cancellationToken)
         {
+            // A flush whose token is cancelled already is not started, the reply stays in the buffer and whoever ends the session can
+            // still send it. Started, it would be lost on a connection with TLS, and everything after it as well: the reply is
+            // encrypted before the connection refuses to send it, and the client cannot read a record that follows a missing one.
+            cancellationToken.ThrowIfCancellationRequested();
+
             var result = await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
 
             if (result.IsCanceled)
