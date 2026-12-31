@@ -109,6 +109,15 @@ namespace Nager.SmtpServerCore.Net
     }
 
     /// <summary>
+    /// What there is to report about a client that has been refused.
+    /// </summary>
+    /// <param name="Client">What the server tells the client by.</param>
+    /// <param name="Report">true if the refusal is one that the log gets an entry for. Every refusal is counted, but somebody who
+    /// floods the server must not fill its log as well: there is one entry for a client in <see cref="ClientLimiter.ReportInterval"/>.</param>
+    /// <param name="Unreported">The number of refusals of the client that the log got no entry for since the last one.</param>
+    internal readonly record struct RefusedClient(ClientKey Client, bool Report, int Unreported);
+
+    /// <summary>
     /// A client that is served: the place that its session takes among the sessions of its address.
     /// </summary>
     internal sealed class ClientAdmission
@@ -167,6 +176,11 @@ namespace Nager.SmtpServerCore.Net
         /// </summary>
         internal const int DefaultMaxTrackedClients = 100_000;
 
+        /// <summary>
+        /// The time in which the log gets one entry for the refusals of a client.
+        /// </summary>
+        internal static readonly TimeSpan ReportInterval = TimeSpan.FromMinutes(1);
+
         const int FirstCleanup = 1024;
         static readonly TimeSpan MinCleanupInterval = TimeSpan.FromSeconds(1);
 
@@ -222,10 +236,12 @@ namespace Nager.SmtpServerCore.Net
         /// <param name="address">The address of the client, null if the listener of the endpoint did not report one.</param>
         /// <param name="admission">The place of the session among the sessions of its address, it has to be released when the session has
         /// ended. null for a client that is refused and for a client that no limit applies to.</param>
+        /// <param name="refused">What there is to report about a client that is refused.</param>
         /// <returns>The reason why the client is refused, <see cref="ClientRefusal.None"/> if it is served.</returns>
-        internal ClientRefusal TryAdmit(IPAddress? address, out ClientAdmission? admission)
+        internal ClientRefusal TryAdmit(IPAddress? address, out ClientAdmission? admission, out RefusedClient refused)
         {
             admission = null;
+            refused = default;
 
             if (address == null || (_maxSessions <= 0 && _maxConnections <= 0 && _maxFailures <= 0))
             {
@@ -256,11 +272,15 @@ namespace Nager.SmtpServerCore.Net
 
                 if (IsLocked(client))
                 {
+                    refused = Refused(key, client);
+
                     return ClientRefusal.Locked;
                 }
 
                 if (_maxSessions > 0 && client.Sessions >= _maxSessions)
                 {
+                    refused = Refused(key, client);
+
                     return ClientRefusal.TooManySessions;
                 }
 
@@ -273,6 +293,8 @@ namespace Nager.SmtpServerCore.Net
 
                     if (client.Connections >= _maxConnections)
                     {
+                        refused = Refused(key, client);
+
                         return ClientRefusal.TooManyConnections;
                     }
 
@@ -381,6 +403,27 @@ namespace Nager.SmtpServerCore.Net
             }
         }
 
+        /// <summary>
+        /// Decides whether the log gets an entry for a refusal.
+        /// </summary>
+        RefusedClient Refused(ClientKey key, Client client)
+        {
+            if (client.RefusalReported && HasPassed(client.RefusalReportedAt, ReportInterval) == false)
+            {
+                client.UnreportedRefusals++;
+
+                return new RefusedClient(key, false, 0);
+            }
+
+            var unreported = client.UnreportedRefusals;
+
+            client.RefusalReported = true;
+            client.RefusalReportedAt = _timeProvider.GetTimestamp();
+            client.UnreportedRefusals = 0;
+
+            return new RefusedClient(key, true, unreported);
+        }
+
         bool IsTrusted(IPAddress address)
         {
             foreach (var network in _trustedNetworks)
@@ -414,7 +457,8 @@ namespace Nager.SmtpServerCore.Net
             return client.Sessions <= 0
                 && (client.Connections == 0 || HasPassed(client.ConnectionsSince, _connectionPeriod))
                 && (client.Failures == 0 || HasPassed(client.FailuresSince, _failurePeriod))
-                && IsLocked(client) == false;
+                && IsLocked(client) == false
+                && (client.RefusalReported == false || HasPassed(client.RefusalReportedAt, ReportInterval));
         }
 
         /// <summary>
@@ -459,6 +503,10 @@ namespace Nager.SmtpServerCore.Net
 
             internal bool IsLocked;
             internal long LockedSince;
+
+            internal bool RefusalReported;
+            internal long RefusalReportedAt;
+            internal int UnreportedRefusals;
         }
     }
 }

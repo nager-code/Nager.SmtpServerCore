@@ -38,7 +38,7 @@ namespace Nager.SmtpServerCore.Tests
 
         static ClientAdmission Admit(ClientLimiter limiter, IPAddress address)
         {
-            Assert.Equal(ClientRefusal.None, limiter.TryAdmit(address, out var admission));
+            Assert.Equal(ClientRefusal.None, limiter.TryAdmit(address, out var admission, out _));
 
             return Assert.IsType<ClientAdmission>(admission);
         }
@@ -51,7 +51,7 @@ namespace Nager.SmtpServerCore.Tests
             Admit(limiter, Client);
             Admit(limiter, Client);
 
-            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out var admission));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out var admission, out _));
             Assert.Null(admission);
         }
 
@@ -88,7 +88,7 @@ namespace Nager.SmtpServerCore.Tests
             first.Release();
 
             Admit(limiter, Client);
-            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out _));
         }
 
         [Fact]
@@ -103,7 +103,7 @@ namespace Nager.SmtpServerCore.Tests
                 _clock.Advance(TimeSpan.FromSeconds(10));
             }
 
-            Assert.Equal(ClientRefusal.TooManyConnections, limiter.TryAdmit(Client, out _));
+            Assert.Equal(ClientRefusal.TooManyConnections, limiter.TryAdmit(Client, out _, out _));
             Admit(limiter, OtherClient);
         }
 
@@ -115,12 +115,12 @@ namespace Nager.SmtpServerCore.Tests
             Admit(limiter, Client).Release();
 
             _clock.Advance(TimeSpan.FromSeconds(59));
-            Assert.Equal(ClientRefusal.TooManyConnections, limiter.TryAdmit(Client, out _));
+            Assert.Equal(ClientRefusal.TooManyConnections, limiter.TryAdmit(Client, out _, out _));
 
             _clock.Advance(TimeSpan.FromSeconds(1));
             Admit(limiter, Client).Release();
             Admit(limiter, Client).Release();
-            Assert.Equal(ClientRefusal.TooManyConnections, limiter.TryAdmit(Client, out _));
+            Assert.Equal(ClientRefusal.TooManyConnections, limiter.TryAdmit(Client, out _, out _));
         }
 
         [Fact]
@@ -132,7 +132,7 @@ namespace Nager.SmtpServerCore.Tests
             for (var i = 0; i < 100; i++)
             {
                 _clock.Advance(TimeSpan.FromMilliseconds(500));
-                Assert.Equal(ClientRefusal.TooManyConnections, limiter.TryAdmit(Client, out _));
+                Assert.Equal(ClientRefusal.TooManyConnections, limiter.TryAdmit(Client, out _, out _));
             }
 
             // the period started with the connection that was counted, a client that tries again in between does not move it
@@ -168,7 +168,7 @@ namespace Nager.SmtpServerCore.Tests
             session.AuthenticationFailed(out _);
             session.Release();
 
-            Assert.Equal(ClientRefusal.Locked, limiter.TryAdmit(Client, out var admission));
+            Assert.Equal(ClientRefusal.Locked, limiter.TryAdmit(Client, out var admission, out _));
             Assert.Null(admission);
             Admit(limiter, OtherClient);
         }
@@ -186,7 +186,7 @@ namespace Nager.SmtpServerCore.Tests
 
             _clock.Advance(TimeSpan.FromMinutes(10) - TimeSpan.FromSeconds(1));
             Assert.True(session.IsLocked);
-            Assert.Equal(ClientRefusal.Locked, limiter.TryAdmit(Client, out _));
+            Assert.Equal(ClientRefusal.Locked, limiter.TryAdmit(Client, out _, out _));
 
             _clock.Advance(TimeSpan.FromSeconds(1));
             Assert.False(session.IsLocked);
@@ -252,7 +252,7 @@ namespace Nager.SmtpServerCore.Tests
             Admit(limiter, IPAddress.Parse("2001:db8:1:2::1"));
             Admit(limiter, IPAddress.Parse("2001:db8:1:2:ffff:ffff:ffff:ffff"));
 
-            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(IPAddress.Parse("2001:db8:1:2:aaaa::7"), out _));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(IPAddress.Parse("2001:db8:1:2:aaaa::7"), out _, out _));
             Admit(limiter, IPAddress.Parse("2001:db8:1:3::1"));
             Assert.Equal(2, limiter.TrackedClients);
         }
@@ -267,8 +267,8 @@ namespace Nager.SmtpServerCore.Tests
             Admit(limiter, Client.MapToIPv6());
             Admit(limiter, OtherClient.MapToIPv6());
 
-            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _));
-            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(OtherClient.MapToIPv6(), out _));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out _));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(OtherClient.MapToIPv6(), out _, out _));
         }
 
         [Theory]
@@ -287,7 +287,7 @@ namespace Nager.SmtpServerCore.Tests
 
             for (var i = 0; i < 5; i++)
             {
-                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(IPAddress.Parse(address), out var admission));
+                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(IPAddress.Parse(address), out var admission, out _));
 
                 // nothing is counted for it, so there is nothing to release
                 Assert.Null(admission);
@@ -305,16 +305,16 @@ namespace Nager.SmtpServerCore.Tests
 
             for (var i = 0; i < 3; i++)
             {
-                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(Client, out _));
-                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(Client.MapToIPv6(), out _));
-                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(IPAddress.Parse("2001:db8:5:77::1"), out _));
+                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(Client, out _, out _));
+                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(Client.MapToIPv6(), out _, out _));
+                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(IPAddress.Parse("2001:db8:5:77::1"), out _, out _));
             }
 
             // 203.0.113.8 is the first address behind the trusted network, and the host itself is not trusted any more
             Admit(limiter, OtherClient);
-            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(OtherClient, out _));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(OtherClient, out _, out _));
             Admit(limiter, IPAddress.Loopback);
-            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(IPAddress.Loopback, out _));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(IPAddress.Loopback, out _, out _));
         }
 
         [Fact]
@@ -325,7 +325,7 @@ namespace Nager.SmtpServerCore.Tests
             // a listener of the application does not have to report the address of its clients
             for (var i = 0; i < 3; i++)
             {
-                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(null, out var admission));
+                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(null, out var admission, out _));
                 Assert.Null(admission);
             }
         }
@@ -337,7 +337,7 @@ namespace Nager.SmtpServerCore.Tests
 
             for (var i = 0; i < 1000; i++)
             {
-                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(Client, out var admission));
+                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(Client, out var admission, out _));
                 Assert.Null(admission);
             }
 
@@ -432,7 +432,7 @@ namespace Nager.SmtpServerCore.Tests
             // that the limiter uses does not grow with the number of addresses that connect.
             for (var i = 0; i < 1000; i++)
             {
-                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(new IPAddress(new byte[] { 192, 0, (byte)(i / 256), (byte)(i % 256) }), out var admission));
+                Assert.Equal(ClientRefusal.None, limiter.TryAdmit(new IPAddress(new byte[] { 192, 0, (byte)(i / 256), (byte)(i % 256) }), out var admission, out _));
                 Assert.Null(admission);
 
                 _clock.Advance(TimeSpan.FromSeconds(1));
@@ -441,13 +441,13 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal(50, limiter.TrackedClients);
 
             // the addresses that are remembered keep their limits, and an address is remembered again as soon as there is room
-            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(new IPAddress(new byte[] { 198, 51, 100, 0 }), out _));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(new IPAddress(new byte[] { 198, 51, 100, 0 }), out _, out _));
 
-            sessions[0].Release();
+            sessions[1].Release();
             _clock.Advance(TimeSpan.FromSeconds(1));
 
             Admit(limiter, Client);
-            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out _));
         }
 
         [Fact]
@@ -467,7 +467,7 @@ namespace Nager.SmtpServerCore.Tests
                 {
                     var index = (worker + i) % addresses.Length;
 
-                    if (limiter.TryAdmit(addresses[index], out var admission) != ClientRefusal.None)
+                    if (limiter.TryAdmit(addresses[index], out var admission, out _) != ClientRefusal.None)
                     {
                         continue;
                     }
@@ -484,18 +484,24 @@ namespace Nager.SmtpServerCore.Tests
             Assert.InRange(highest, 1, limit);
             Assert.True(admitted > 0);
 
-            // every session has ended: nothing is left to remember, and every address has all its places again
-            Assert.Equal(0, limiter.TrackedClients);
+            // every session has ended: every address has all its places again
+            var last = new List<ClientAdmission>();
 
             foreach (var address in addresses)
             {
                 for (var i = 0; i < limit; i++)
                 {
-                    Admit(limiter, address);
+                    last.Add(Admit(limiter, address));
                 }
 
-                Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(address, out _));
+                Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(address, out _, out _));
             }
+
+            // and nothing is left to remember, once the time is over in which the log gets no other entry for a client that has been refused
+            _clock.Advance(ClientLimiter.ReportInterval);
+            last.ForEach(admission => admission.Release());
+
+            Assert.Equal(0, limiter.TrackedClients);
         }
 
         static void InterlockedMax(ref int location, int value)
@@ -509,6 +515,115 @@ namespace Nager.SmtpServerCore.Tests
                     return;
                 }
             }
+        }
+
+        [Fact]
+        public void RefusalsOfAClient_AreReportedOnceInTheInterval_WithTheNumberOfThoseThatHaveNotBeen()
+        {
+            var limiter = Create(options => options.MaxConcurrentSessionsPerClient(1));
+            Admit(limiter, Client);
+
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out var first));
+            Assert.True(first.Report);
+            Assert.Equal(0, first.Unreported);
+            Assert.Equal("203.0.113.7", first.Client.ToString());
+
+            // somebody who floods the server must not fill its log as well
+            for (var i = 0; i < 1000; i++)
+            {
+                _clock.Advance(TimeSpan.FromMilliseconds(50));
+                Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out var next));
+                Assert.False(next.Report);
+            }
+
+            _clock.Advance(ClientLimiter.ReportInterval - TimeSpan.FromSeconds(50) - TimeSpan.FromTicks(1));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out var last));
+            Assert.False(last.Report);
+
+            _clock.Advance(TimeSpan.FromTicks(1));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out var second));
+            Assert.True(second.Report);
+            Assert.Equal(1001, second.Unreported);
+
+            // the interval starts again with the entry
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out var third));
+            Assert.False(third.Report);
+
+            _clock.Advance(ClientLimiter.ReportInterval);
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out var fourth));
+            Assert.True(fourth.Report);
+            Assert.Equal(1, fourth.Unreported);
+        }
+
+        [Fact]
+        public void RefusalOfAClient_IsReported_WhateverHasBeenReportedAboutAnotherClient()
+        {
+            var limiter = Create(options => options.MaxConcurrentSessionsPerClient(1));
+            Admit(limiter, Client);
+            Admit(limiter, OtherClient);
+
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out var first));
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(OtherClient, out _, out var other));
+
+            Assert.True(first.Report);
+            Assert.True(other.Report);
+            Assert.Equal("203.0.113.8", other.Client.ToString());
+        }
+
+        [Fact]
+        public void Refusal_IsReportedForEveryReason()
+        {
+            var limiter = Create(options => options
+                .MaxConnectionsPerClient(1, TimeSpan.FromMinutes(1))
+                .MaxAuthenticationFailuresPerClient(1, TimeSpan.FromMinutes(10)));
+
+            var admission = Admit(limiter, Client);
+            Assert.Equal(ClientRefusal.TooManyConnections, limiter.TryAdmit(Client, out _, out var connections));
+            Assert.True(connections.Report);
+
+            Assert.True(admission.AuthenticationFailed(out var lockedNow));
+            Assert.True(lockedNow);
+
+            // one entry for a client in the interval, whatever it is refused for
+            Assert.Equal(ClientRefusal.Locked, limiter.TryAdmit(Client, out _, out var locked));
+            Assert.False(locked.Report);
+
+            _clock.Advance(ClientLimiter.ReportInterval);
+            Assert.Equal(ClientRefusal.Locked, limiter.TryAdmit(Client, out _, out locked));
+            Assert.True(locked.Report);
+            Assert.Equal(1, locked.Unreported);
+        }
+
+        [Fact]
+        public void ClientThatIsServed_HasNothingToReport()
+        {
+            var limiter = Create(options => options.MaxConcurrentSessionsPerClient(1));
+
+            Assert.Equal(ClientRefusal.None, limiter.TryAdmit(Client, out _, out var refused));
+            Assert.False(refused.Report);
+        }
+
+        [Fact]
+        public void ClientThatHasBeenRefused_IsRememberedUntilItsRefusalsMayBeReportedAgain()
+        {
+            var limiter = Create(options => options.MaxConcurrentSessionsPerClient(1));
+
+            // Sessions are all that is counted here, the client would be forgotten with its last one. It must not get an entry
+            // in the log for every time it takes its sessions and is refused once.
+            for (var i = 0; i < 10; i++)
+            {
+                var admission = Admit(limiter, Client);
+                Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out var refused));
+                Assert.Equal(i == 0, refused.Report);
+                admission.Release();
+            }
+
+            Assert.Equal(1, limiter.TrackedClients);
+
+            _clock.Advance(ClientLimiter.ReportInterval);
+            Admit(limiter, Client).Release();
+
+            Assert.Equal(0, limiter.TrackedClients);
         }
 
         [Theory]

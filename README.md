@@ -321,6 +321,8 @@ builder.Services.AddOpenTelemetry()
 | `smtp.server.message.size` (By) | Histogram | |
 | `smtp.server.authentications` | Counter | `outcome` (`success`, `failure`, `error`), `smtp.auth.mechanism` |
 | `smtp.server.command.errors` | Counter | `smtp.response.status_code` |
+| `smtp.server.refused_connections` | Counter | `server.port`, `smtp.refusal.reason` (`concurrency`, `rate`, `locked`) |
+| `smtp.server.client.locks` | Counter | |
 
 A session is an activity (`SMTP session`), a message is a child of it (`SMTP DATA`): it starts when the client starts to send the message and ends with the reply of the message store.
 What the message store does, e.g. a call of a database, belongs to the activity of the message.
@@ -329,6 +331,18 @@ The log category is `Nager.SmtpServerCore.SmtpServer`. A failure of the message 
 as an error with its exception, a failed authentication as information with the user and the address of the client, sessions and messages on the debug level.
 A client that goes away or fails the TLS handshake is logged on the debug level as well, every port scanner does that.
 A password is never logged.
+
+An attack is logged as a warning, with the address of the client in a form that a tool like fail2ban can act on:
+
+| Event | Log entry |
+|---|---|
+| `ConnectionRefused` | `A connection from 203.0.113.7 to 192.0.2.1:25 has been refused: concurrency. The limit applies to 203.0.113.7, 0 more refusal(s) have not been logged since the last entry for it.` |
+| `ClientLocked` | `The client 203.0.113.7 is locked for 600 s, 10 logins from it have failed. The last one came from 203.0.113.7 in session 6f9619ff-8b86-d011-b42d-00c04fc964ff.` |
+| `TooManyErrors` | `Session 6f9619ff-8b86-d011-b42d-00c04fc964ff: the session is ended, the server has refused 20 of its commands. The client is 203.0.113.7.` |
+
+A connection is refused for too many sessions at the same time (`concurrency`), too many connections in the period (`rate`) or because its address is locked (`locked`).
+Every one of them is counted in `smtp.server.refused_connections`. The log gets one entry for a client in a minute, a client that floods the server must not fill its log as well.
+For a client with an IPv6 address the limit applies to its network, e.g. `2001:db8:1:2::/64`.
 
 A handler of the application for `SessionCompleted`, `SessionCancelled` or `SessionFaulted` that throws is logged as an error (`EventHandlerFailed`),
 nobody waits for it. It changes nothing about the session or the server.

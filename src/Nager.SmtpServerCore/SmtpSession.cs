@@ -130,6 +130,8 @@ namespace Nager.SmtpServerCore
 
                 if (context.HasTooManyErrors && context.IsQuitRequested == false)
                 {
+                    context.Telemetry.TooManyErrors(context);
+
                     // The client goes on although the server refuses what it sends. Not 221: a client that already sent its next
                     // command would take that for the positive reply to it.
                     await ReplyAsync(context, new SmtpResponseException(TooManyErrors, true), retries, cancellationToken).ConfigureAwait(false);

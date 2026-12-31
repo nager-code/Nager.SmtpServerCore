@@ -74,57 +74,6 @@ namespace Nager.SmtpServerCore.Tests
         }
 
         /// <summary>
-        /// A listener for the metrics of one server that fails with every value that is reported to it.
-        /// </summary>
-        sealed class FailingMeterFactory : IMeterFactory
-        {
-            readonly MeterListener _listener = new MeterListener();
-            readonly Lock _gate = new Lock();
-            Meter? _meter;
-            int _values;
-
-            public FailingMeterFactory()
-            {
-                // every server of the process has a meter of this name, the listener fails for the one of this test only
-                _listener.InstrumentPublished = (instrument, listener) =>
-                {
-                    if (ReferenceEquals(instrument.Meter, _meter))
-                    {
-                        listener.EnableMeasurementEvents(instrument);
-                    }
-                };
-
-                _listener.SetMeasurementEventCallback<long>((_, _, _, _) => Fail());
-                _listener.SetMeasurementEventCallback<double>((_, _, _, _) => Fail());
-                _listener.Start();
-            }
-
-            /// <summary>The number of values that the server has tried to report.</summary>
-            public int Values => Volatile.Read(ref _values);
-
-            public Meter Create(MeterOptions options)
-            {
-                lock (_gate)
-                {
-                    return _meter ??= new Meter(options.Name, options.Version, options.Tags, this);
-                }
-            }
-
-            public void Dispose()
-            {
-                _listener.Dispose();
-                _meter?.Dispose();
-            }
-
-            void Fail()
-            {
-                Interlocked.Increment(ref _values);
-
-                throw new InvalidOperationException("the value could not be exported");
-            }
-        }
-
-        /// <summary>
         /// A listener for activities that fails when it is told that an activity of one server has ended. All servers of the process
         /// report to the same source, the activities of the other tests are left alone.
         /// </summary>

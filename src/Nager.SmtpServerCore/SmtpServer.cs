@@ -610,7 +610,7 @@ namespace Nager.SmtpServerCore
 
                 if (sessionContext.Pipe != null)
                 {
-                    var refusal = _clientLimiter.TryAdmit(sessionContext.RemoteAddress, out var admission);
+                    var refusal = _clientLimiter.TryAdmit(sessionContext.RemoteAddress, out var admission, out var refused);
 
                     if (refusal == ClientRefusal.None)
                     {
@@ -620,7 +620,7 @@ namespace Nager.SmtpServerCore
                     }
                     else
                     {
-                        Refuse(sessionContext, refusal);
+                        Refuse(sessionContext, refusal, refused);
                     }
                 }
             }
@@ -632,8 +632,11 @@ namespace Nager.SmtpServerCore
         /// </summary>
         /// <param name="sessionContext">The context with the connection of the client.</param>
         /// <param name="refusal">The reason why the client is not served.</param>
-        void Refuse(SmtpSessionContext sessionContext, ClientRefusal refusal)
+        /// <param name="refused">What there is to report about the client.</param>
+        void Refuse(SmtpSessionContext sessionContext, ClientRefusal refusal, RefusedClient refused)
         {
+            _serviceSource.Telemetry.ConnectionRefused(sessionContext, refusal, refused);
+
             // On a secure endpoint the client waits for the handshake, and the handshake is the most expensive part of a session:
             // a client that is refused does not get the server to do it. Whoever floods the server is not told either.
             if (sessionContext.EndpointDefinition.IsSecure || Interlocked.Increment(ref _refusalsInProgress) > MaxRefusalsInProgress)

@@ -105,10 +105,15 @@ namespace Nager.SmtpServerCore.Protocol
             {
                 var remaining = session.ServerOptions.MaxAuthenticationAttempts - ++session.AuthenticationAttempts;
 
-                if (session.Client?.AuthenticationFailed(out _) == true)
+                if (session.Client is { } client && client.AuthenticationFailed(out var lockedNow))
                 {
                     // the attempts of the session are worth nothing when its address is locked
                     remaining = 0;
+
+                    if (lockedNow)
+                    {
+                        session.Telemetry.ClientLocked(session, client.Key);
+                    }
                 }
 
                 var response = new SmtpResponse(SmtpReplyCode.AuthenticationFailed, $"authentication failed, {remaining} attempt(s) remaining.");

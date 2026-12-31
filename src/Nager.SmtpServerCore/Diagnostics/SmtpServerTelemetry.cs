@@ -438,6 +438,99 @@ namespace Nager.SmtpServerCore.Diagnostics
             }
         }
 
+        /// <summary>
+        /// The connection of a client has been closed because of a limit per client. Every refusal is counted. The log gets an entry
+        /// when the limiter says so: somebody who floods the server must not fill its log as well.
+        /// </summary>
+        /// <param name="context">The context with the connection of the client, it never became a session.</param>
+        /// <param name="refusal">The reason why the client is not served.</param>
+        /// <param name="refused">What there is to report about the client.</param>
+        internal void ConnectionRefused(SmtpSessionContext context, ClientRefusal refusal, RefusedClient refused)
+        {
+            var reason = refusal switch
+            {
+                ClientRefusal.TooManySessions => "concurrency",
+                ClientRefusal.TooManyConnections => "rate",
+                _ => "locked",
+            };
+
+            var localEndPoint = GetEndPoint(context, EndpointListener.LocalEndPointKey) ?? context.EndpointDefinition.Endpoint;
+
+            try
+            {
+                _instruments.RefusedConnections.Add(1, SmtpServerInstruments.Port((localEndPoint as IPEndPoint)?.Port ?? 0), SmtpServerInstruments.Reason(reason));
+            }
+            catch (Exception)
+            {
+            }
+
+            if (refused.Report == false)
+            {
+                return;
+            }
+
+            try
+            {
+                LogConnectionRefused(RemoteAddress(context), localEndPoint, reason, refused.Client.ToString(), refused.Unreported);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// The address of a client has been locked, too many logins from it have failed.
+        /// </summary>
+        /// <param name="context">The session with the failure that the address has been locked for.</param>
+        /// <param name="client">What the server tells the client by.</param>
+        internal void ClientLocked(SmtpSessionContext context, ClientKey client)
+        {
+            try
+            {
+                _instruments.ClientLocks.Add(1);
+            }
+            catch (Exception)
+            {
+            }
+
+            try
+            {
+                LogClientLocked(
+                    client.ToString(),
+                    context.ServerOptions.AuthenticationFailuresPerClientPeriod.TotalSeconds,
+                    context.ServerOptions.MaxAuthenticationFailuresPerClient,
+                    RemoteAddress(context),
+                    context.SessionId);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// A session is ended because the server has refused too many of its commands. The reply that ends it is counted with the others.
+        /// </summary>
+        /// <param name="context">The session.</param>
+        internal void TooManyErrors(SmtpSessionContext context)
+        {
+            try
+            {
+                LogTooManyErrors(context.SessionId, context.Errors, RemoteAddress(context));
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// The address of the client in the form in which the limits per client count it: a client that reaches an endpoint for
+        /// both protocols over IPv4 is reported as an IPv4 address, not as one that is mapped to IPv6.
+        /// </summary>
+        static IPAddress? RemoteAddress(SmtpSessionContext context)
+        {
+            return context.RemoteAddress is { } address ? ClientKey.Normalize(address) : null;
+        }
+
         internal void SessionServicesNotReleased(SmtpSessionContext context, Exception exception)
         {
             try
@@ -513,11 +606,20 @@ namespace Nager.SmtpServerCore.Diagnostics
         [LoggerMessage(21, LogLevel.Error, "Session {SessionId}: a service of the application failed, the client has been answered with {ReplyCode}.", EventName = "ServiceFailed")]
         partial void LogServiceFailed(Guid sessionId, int replyCode, Exception exception);
 
+        [LoggerMessage(22, LogLevel.Warning, "Session {SessionId}: the session is ended, the server has refused {Errors} of its commands. The client is {RemoteAddress}.", EventName = "TooManyErrors")]
+        partial void LogTooManyErrors(Guid sessionId, int errors, IPAddress? remoteAddress);
+
         [LoggerMessage(30, LogLevel.Debug, "Session {SessionId}: {User} authenticated with {Method}.", EventName = "AuthenticationSucceeded")]
         partial void LogAuthenticationSucceeded(Guid sessionId, string? user, string method);
 
         [LoggerMessage(31, LogLevel.Information, "Session {SessionId}: the authentication of {User} with {Method} failed, the client is {RemoteEndPoint}.", EventName = "AuthenticationFailed")]
         partial void LogAuthenticationFailed(Guid sessionId, string? user, string method, EndPoint? remoteEndPoint);
+
+        [LoggerMessage(50, LogLevel.Warning, "A connection from {RemoteAddress} to {LocalEndPoint} has been refused: {Reason}. The limit applies to {Client}, {Unreported} more refusal(s) have not been logged since the last entry for it.", EventName = "ConnectionRefused")]
+        partial void LogConnectionRefused(IPAddress? remoteAddress, EndPoint localEndPoint, string reason, string client, int unreported);
+
+        [LoggerMessage(51, LogLevel.Warning, "The client {Client} is locked for {Period} s, {Failures} logins from it have failed. The last one came from {RemoteAddress} in session {SessionId}.", EventName = "ClientLocked")]
+        partial void LogClientLocked(string client, double period, int failures, IPAddress? remoteAddress, Guid sessionId);
 
         [LoggerMessage(40, LogLevel.Debug, "Session {SessionId}: a message of {Size} bytes for {Recipients} recipient(s) has been answered with {ReplyCode}.", EventName = "MessageStored")]
         partial void LogMessageStored(Guid sessionId, long size, int recipients, int replyCode);

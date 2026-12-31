@@ -46,6 +46,16 @@ namespace Nager.SmtpServerCore.Diagnostics
                 "smtp.server.command.errors",
                 "{command}",
                 "The number of commands that the server refused, timeouts and failures of the services of the application, by the reply to the client.");
+
+            RefusedConnections = meter.CreateCounter<long>(
+                "smtp.server.refused_connections",
+                "{connection}",
+                "The number of connections that have been closed because of a limit per client, by the reason.");
+
+            ClientLocks = meter.CreateCounter<long>(
+                "smtp.server.client.locks",
+                "{lock}",
+                "The number of times that the address of a client has been locked because of logins that failed.");
         }
 
         internal UpDownCounter<long> ActiveSessions { get; }
@@ -59,6 +69,10 @@ namespace Nager.SmtpServerCore.Diagnostics
         internal Counter<long> Authentications { get; }
 
         internal Counter<long> CommandErrors { get; }
+
+        internal Counter<long> RefusedConnections { get; }
+
+        internal Counter<long> ClientLocks { get; }
 
         /// <summary>
         /// Returns the instruments of the meter of the factory, or of the meter of the library when the application has no factory.
@@ -77,5 +91,7 @@ namespace Nager.SmtpServerCore.Diagnostics
         internal static KeyValuePair<string, object?> StatusCode(int replyCode) => new KeyValuePair<string, object?>("smtp.response.status_code", replyCode);
 
         internal static KeyValuePair<string, object?> Outcome(string outcome) => new KeyValuePair<string, object?>("outcome", outcome);
+
+        internal static KeyValuePair<string, object?> Reason(string reason) => new KeyValuePair<string, object?>("smtp.refusal.reason", reason);
     }
 }
