@@ -62,6 +62,8 @@ namespace Nager.SmtpServerCore
         /// all the sessions of the server (<see cref="MaxConcurrentSessions"/>) and nobody else is served.
         /// The limits per client do not apply to the <see cref="TrustedNetworks"/>, and not to a client whose address is not known:
         /// an own <see cref="Net.IEndpointListener"/> reports it with <see cref="Net.EndpointListener.RemoteEndPointKey"/>.
+        /// A session counts until the server has closed its connection, which is a moment after the application has been told
+        /// that the session ended.
         /// </remarks>
         public int MaxConcurrentSessionsPerClient { get; internal set; }
 

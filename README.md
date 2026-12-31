@@ -357,4 +357,29 @@ changes nothing about what the server does. Its exception ends in the server, th
 - **Authentication**: AUTH is only offered once a user authenticator has been added (or a mechanism that does not need one), and only on a secure connection unless `AllowUnsecureAuthentication` is set. Nobody can authenticate without a user authenticator, the library has none that accepts every password.
 - **Message size**: a message may have 25 MB, see `MaxMessageSize`. The server does not keep a message in memory, a store that derives from `MessageStore` does.
 - **Line endings**: a message that contains a CR or LF outside of a CRLF is rejected, because such a message can hide a second message (SMTP smuggling). `AllowBareNewlines` turns the check off.
-- **Limits**: `MaxConcurrentSessions` (100), `MaxRcptToCount` (10), `MaxAuthenticationAttempts` (3), `MaxRetryCount` (5), `CommandWaitTimeout` (5 minutes, also the time a client has for the TLS handshake and for the next part of a message) and the `SessionTimeout` of an endpoint (2 minutes) limit what a single client can use.
+- **Limits of a session**: `MaxConcurrentSessions` (100), `MaxRcptToCount` (10), `MaxAuthenticationAttempts` (3), `MaxRetryCount` (5 commands that fail one after the other), `MaxErrorsPerSession` (20 commands that the server refuses, a message that is accepted gives them back), `CommandWaitTimeout` (5 minutes, also the time a client has for the TLS handshake and for the next part of a message) and the `SessionTimeout` of an endpoint (2 minutes) limit what a single session can use.
+- **Limits of a client**: a session ends and its client connects again, so the server counts by address as well. One address has 10 sessions at the same time (`MaxConcurrentSessionsPerClient`), opens 60 connections in a minute (`MaxConnectionsPerClient`) and is locked for 10 minutes after 10 logins that failed within 10 minutes (`MaxAuthenticationFailuresPerClient`).
+  A client beyond a limit is told to come back later (`421`) and its connection is closed, on an endpoint with implicit TLS without a handshake. A client with an IPv6 address is counted by its /64 network. `0` turns a limit off.
+- **Trusted networks**: the limits of a client do not apply to the host itself (`127.0.0.0/8` and `::1`). `TrustedNetworks` replaces that list, name the addresses of your own relay, load balancer or monitoring there.
+  Behind a system that hides the addresses of the clients every client has the address of that system. The server does not speak the PROXY protocol.
+- **Memory**: when the store derives from `MessageStore`, the messages take `MaxConcurrentSessions` × `MaxMessageSize` at the worst, 2.5 GB with the defaults. A store that implements `IMessageStore` gets the message as a stream and does not have to keep it.
+
+```cs
+var options = new SmtpServerOptionsBuilder()
+    .ServerName("mail.example.com")
+    .Port(25)
+    .MaxErrorsPerSession(10)
+    .MaxConcurrentSessionsPerClient(20)
+    .MaxConnectionsPerClient(120, TimeSpan.FromMinutes(1))
+    .MaxAuthenticationFailuresPerClient(5, TimeSpan.FromMinutes(30))
+    .TrustedNetworks(IPNetwork.Parse("127.0.0.0/8"), IPNetwork.Parse("::1/128"), IPNetwork.Parse("10.0.0.0/8"))
+    .Build();
+```
+
+### What the limits of a client cannot do
+
+- **Clients that share an address share its limits** (NAT, a company behind one address). One of them that guesses passwords locks the logins of all of them until the period is over.
+- **A mail server that delivers over many connections at the same time** is told `421` for those beyond `MaxConcurrentSessionsPerClient` and tries them again later. Postfix opens up to 20 connections to one destination by default. Raise the limit or name the server in `TrustedNetworks` if you expect such a sender.
+- **The limits stop one address, not many.** Ten addresses with ten sessions each hold the 100 sessions of the server. Raise `MaxConcurrentSessions`, a session that waits costs little, and keep attackers away from the server: with a firewall, or with a tool like fail2ban that reads the warnings `ConnectionRefused`, `ClientLocked` and `TooManyErrors` (see the log entries above).
+- **The server does not judge the sender of a message.** SPF, DKIM, DMARC and blocklists belong in a mailbox filter or behind the message store.
+- **An own `IEndpointListener` has to report the address of the client** (`EndpointListener.RemoteEndPointKey`), the limits do not apply to a connection without one.
