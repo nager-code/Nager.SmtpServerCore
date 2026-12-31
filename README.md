@@ -378,7 +378,7 @@ var options = new SmtpServerOptionsBuilder()
 
 ### What the limits of a client cannot do
 
-- **Clients that share an address share its limits** (NAT, a company behind one address). One of them that guesses passwords locks the logins of all of them until the period is over.
+- **Clients that share an address share its limits** (NAT, a company behind one address). One of them that guesses passwords gets the address locked, and none of them is served until the period is over.
 - **A mail server that delivers over many connections at the same time** is told `421` for those beyond `MaxConcurrentSessionsPerClient` and tries them again later. Postfix opens up to 20 connections to one destination by default. Raise the limit or name the server in `TrustedNetworks` if you expect such a sender.
 - **The limits stop one address, not many.** Ten addresses with ten sessions each hold the 100 sessions of the server. Raise `MaxConcurrentSessions`, a session that waits costs little, and keep attackers away from the server: with a firewall, or with a tool like fail2ban that reads the warnings `ConnectionRefused`, `ClientLocked` and `TooManyErrors` (see the log entries above).
 - **The server does not judge the sender of a message.** SPF, DKIM, DMARC and blocklists belong in a mailbox filter or behind the message store.
