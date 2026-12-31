@@ -250,8 +250,11 @@ namespace Nager.SmtpServerCore.Tests
             Assert.True(await TestServer.WaitUntilAsync(() => authenticator.Waiting == 2), "the logins did not reach the authenticator");
             authenticator.Open();
 
-            Assert.Equal("535 authentication failed, 0 attempt(s) remaining.", await first.ReadReplyAsync());
-            Assert.Equal("535 authentication failed, 0 attempt(s) remaining.", await second.ReadReplyAsync());
+            // one of them is the login that the address is locked for, the other one is not answered any more
+            var replies = new[] { await first.ReadReplyAsync(), await second.ReadReplyAsync() };
+
+            Assert.Single(replies, reply => reply == "535 authentication failed, 0 attempt(s) remaining.");
+            Assert.Single(replies, reply => reply == "421 too many failed authentication attempts");
             await server.WaitForEndedSessionsAsync(2);
 
             // the address is locked once, and that is what is reported

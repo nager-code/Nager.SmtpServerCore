@@ -26,7 +26,7 @@ namespace Nager.SmtpServerCore.Protocol
 
         static readonly SmtpResponse UnrecognizedAuthenticationType = new SmtpResponse(SmtpReplyCode.CommandParameterNotImplemented, "unrecognized authentication type");
         static readonly SmtpResponse InvalidAuthenticationData = new SmtpResponse(SmtpReplyCode.SyntaxError, "the authentication data is not valid");
-        static readonly SmtpResponse TooManyAuthenticationAttempts = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "too many failed authentication attempts");
+        internal static readonly SmtpResponse TooManyAuthenticationAttempts = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "too many failed authentication attempts");
         static readonly SmtpResponse TemporaryAuthenticationFailure = new SmtpResponse(SmtpReplyCode.ClientNotPermitted, "temporary authentication failure");
 
         /// <summary>
@@ -107,13 +107,17 @@ namespace Nager.SmtpServerCore.Protocol
 
                 if (session.Client is { } client && client.AuthenticationFailed(out var lockedNow))
                 {
+                    if (lockedNow == false)
+                    {
+                        // The login of another session failed a moment ago and the address has been locked for it. This one is not
+                        // answered: the lock allows a number of guesses with an answer, not that number for every session.
+                        throw new SmtpResponseException(TooManyAuthenticationAttempts, true);
+                    }
+
                     // the attempts of the session are worth nothing when its address is locked
                     remaining = 0;
 
-                    if (lockedNow)
-                    {
-                        session.Telemetry.ClientLocked(session, client.Key);
-                    }
+                    session.Telemetry.ClientLocked(session, client.Key);
                 }
 
                 var response = new SmtpResponse(SmtpReplyCode.AuthenticationFailed, $"authentication failed, {remaining} attempt(s) remaining.");
@@ -150,6 +154,15 @@ namespace Nager.SmtpServerCore.Protocol
             {
                 var result = await Mechanism.AuthenticateAsync(exchange, cancellationToken).ConfigureAwait(false)
                     ?? throw new InvalidOperationException($"The authentication mechanism {Mechanism.Name} did not return a result.");
+
+                if (result.IsAuthenticated && session.Client is { IsLocked: true })
+                {
+                    // The address has been locked while the mechanism talked to the client or verified what it got. A client that
+                    // guesses in every session that it has at the same time would otherwise be told which guess was the right one,
+                    // and be authenticated although its address is locked. A login that failed is counted, and that tells
+                    // whether it is answered.
+                    throw new SmtpResponseException(TooManyAuthenticationAttempts, true);
+                }
 
                 if (result.IsInvalid == false)
                 {

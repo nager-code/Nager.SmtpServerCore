@@ -119,12 +119,23 @@ namespace Nager.SmtpServerCore.Authentication
         /// user authenticator is not asked for such a name.</returns>
         /// <exception cref="InvalidOperationException">The server has no user authenticator. A mechanism that verifies passwords says so with
         /// <see cref="AuthenticationMechanism.RequiresUserAuthenticator"/> and is then not offered by such a server.</exception>
+        /// <exception cref="SmtpResponseException">The address of the client has been locked since the exchange started, too many logins
+        /// from it have failed (<see cref="SmtpServerOptions.MaxAuthenticationFailuresPerClient"/>). The user authenticator is not
+        /// asked and the session ends, a mechanism lets this exception pass.</exception>
         public async Task<AuthenticationMechanismResult> AuthenticateAsync(string user, string password, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(user);
             ArgumentNullException.ThrowIfNull(password);
 
             User = user;
+
+            if (_session.Client is { IsLocked: true })
+            {
+                // Whether the address is locked has been looked at before the exchange, and the exchange takes as long as the
+                // client likes. A client could start a login in every session that it has, get its address locked in one of
+                // them and still have the password of each of the others verified.
+                throw new SmtpResponseException(AuthCommand.TooManyAuthenticationAttempts, true);
+            }
 
             if (SingleLine.ContainsControlCharacter(user))
             {

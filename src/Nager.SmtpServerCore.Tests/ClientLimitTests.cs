@@ -1,6 +1,7 @@
 ﻿using Nager.SmtpServerCore.Authentication;
 using Nager.SmtpServerCore.Tests.Helpers;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -38,7 +39,30 @@ namespace Nager.SmtpServerCore.Tests
             }
         }
 
-        static TestServer StartForLogins(Authenticator authenticator, Action<SmtpServerOptionsBuilder> options, TestTimeProvider? clock = null)
+        /// <summary>
+        /// Knows one password. A login waits here until the test lets it go on.
+        /// </summary>
+        sealed class HoldingAuthenticator : IUserAuthenticator
+        {
+            readonly ConcurrentDictionary<string, TaskCompletionSource> _held = new ConcurrentDictionary<string, TaskCompletionSource>();
+
+            public bool IsHolding(string password) => _held.ContainsKey(password);
+
+            public void Release(string password) => _held[password].TrySetResult();
+
+            public async Task<bool> AuthenticateAsync(ISessionContext context, string user, string password, CancellationToken cancellationToken)
+            {
+                var held = _held.GetOrAdd(password, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
+                await held.Task.WaitAsync(cancellationToken);
+
+                return password == "right";
+            }
+        }
+
+        static string Base64(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+
+        static TestServer StartForLogins(IUserAuthenticator authenticator, Action<SmtpServerOptionsBuilder> options, TestTimeProvider? clock = null)
         {
             return TestServer.Start(
                 endpoint => endpoint.AllowUnsecureAuthentication(),
@@ -286,6 +310,92 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal("421 too many failed authentication attempts", await waiting.CommandAsync($"AUTH PLAIN {Plain("right")}"));
             Assert.Null(await waiting.ReadReplyAsync());
             Assert.Equal(2, authenticator.Calls);
+        }
+
+        [Fact]
+        public async Task LockedAddress_IsNotAskedForItsCredentials()
+        {
+            var authenticator = new Authenticator();
+            await using var server = StartForLogins(authenticator, options => options.MaxAuthenticationFailuresPerClient(1, TimeSpan.FromMinutes(10)));
+
+            using var guessing = await ConnectForLoginAsync(server);
+            using var waiting = await ConnectForLoginAsync(server);
+
+            Assert.Equal("535 authentication failed, 0 attempt(s) remaining.", await guessing.CommandAsync($"AUTH PLAIN {Plain("guess")}"));
+
+            // not 334: the server does not start an exchange that it will not finish
+            Assert.Equal("421 too many failed authentication attempts", await waiting.CommandAsync("AUTH LOGIN"));
+            Assert.Null(await waiting.ReadReplyAsync());
+        }
+
+        [Fact]
+        public async Task LoginThatWasStartedBeforeTheLock_IsNotCheckedAfterIt()
+        {
+            var authenticator = new Authenticator();
+            await using var server = StartForLogins(authenticator, options => options.MaxAuthenticationFailuresPerClient(2, TimeSpan.FromMinutes(10)));
+
+            // The client starts a login and stops where the server waits for the password. Whether its address is locked has
+            // been looked at for this login by then.
+            using var parked = await ConnectForLoginAsync(server);
+            Assert.StartsWith("334 ", await parked.CommandAsync("AUTH LOGIN"));
+            Assert.StartsWith("334 ", await parked.CommandAsync(Base64("bob")));
+
+            using (var guessing = await ConnectForLoginAsync(server))
+            {
+                await guessing.CommandAsync($"AUTH PLAIN {Plain("guess 1")}");
+                Assert.Equal("535 authentication failed, 0 attempt(s) remaining.", await guessing.CommandAsync($"AUTH PLAIN {Plain("guess 2")}"));
+            }
+
+            // Every session that is parked like this was one more guess with an answer, on top of those that the lock allows,
+            // and a right one authenticated a client whose address is locked.
+            Assert.Equal("421 too many failed authentication attempts", await parked.CommandAsync(Base64("right")));
+            Assert.Null(await parked.ReadReplyAsync());
+            Assert.Equal(2, authenticator.Calls);
+        }
+
+        [Fact]
+        public async Task LoginThatIsBeingCheckedWhenItsAddressIsLocked_IsNotAnswered()
+        {
+            var authenticator = new HoldingAuthenticator();
+            await using var server = StartForLogins(authenticator, options => options.MaxAuthenticationFailuresPerClient(1, TimeSpan.FromMinutes(10)));
+
+            // a client that guesses in all its sessions at the same time: every guess is with the authenticator before one has failed
+            using var right = await ConnectForLoginAsync(server);
+            using var wrong = await ConnectForLoginAsync(server);
+            await right.SendAsync($"AUTH PLAIN {Plain("right")}\r\n");
+            await wrong.SendAsync($"AUTH PLAIN {Plain("guess")}\r\n");
+            Assert.True(await TestServer.WaitUntilAsync(() => authenticator.IsHolding("right") && authenticator.IsHolding("guess")), "the logins did not reach the authenticator");
+
+            authenticator.Release("guess");
+            Assert.Equal("535 authentication failed, 0 attempt(s) remaining.", await wrong.ReadReplyAsync());
+            Assert.Equal("421 too many failed authentication attempts", await wrong.ReadReplyAsync());
+
+            // the address is locked now: the answer would tell the client that this guess was the right one
+            authenticator.Release("right");
+            Assert.Equal("421 too many failed authentication attempts", await right.ReadReplyAsync());
+            Assert.Null(await right.ReadReplyAsync());
+        }
+
+        [Fact]
+        public async Task LoginsThatFailAtTheSameTime_AreAnsweredUpToTheOneThatLocksTheAddress()
+        {
+            var authenticator = new HoldingAuthenticator();
+            await using var server = StartForLogins(authenticator, options => options.MaxAuthenticationFailuresPerClient(1, TimeSpan.FromMinutes(10)));
+
+            using var first = await ConnectForLoginAsync(server);
+            using var second = await ConnectForLoginAsync(server);
+            await first.SendAsync($"AUTH PLAIN {Plain("guess 1")}\r\n");
+            await second.SendAsync($"AUTH PLAIN {Plain("guess 2")}\r\n");
+            Assert.True(await TestServer.WaitUntilAsync(() => authenticator.IsHolding("guess 1") && authenticator.IsHolding("guess 2")), "the logins did not reach the authenticator");
+
+            authenticator.Release("guess 1");
+            authenticator.Release("guess 2");
+
+            // one login may fail before the address is locked, and one is told that it failed
+            var replies = new[] { await first.ReadReplyAsync(), await second.ReadReplyAsync() };
+
+            Assert.Single(replies, reply => reply == "535 authentication failed, 0 attempt(s) remaining.");
+            Assert.Single(replies, reply => reply == "421 too many failed authentication attempts");
         }
 
         [Fact]
