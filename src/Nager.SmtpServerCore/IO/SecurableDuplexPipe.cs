@@ -45,15 +45,7 @@ namespace Nager.SmtpServerCore.IO
 
             try
             {
-                await sslStream.AuthenticateAsServerAsync(
-                    new SslServerAuthenticationOptions
-                    {
-                        ServerCertificate = certificate,
-                        ClientCertificateRequired = false,
-                        EnabledSslProtocols = protocols,
-                        CertificateRevocationCheckMode = X509RevocationMode.Online
-                    },
-                    cancellationToken).ConfigureAwait(false);
+                await sslStream.AuthenticateAsServerAsync(CreateAuthenticationOptions(certificate, protocols), cancellationToken).ConfigureAwait(false);
             }
             catch
             {
@@ -74,8 +66,34 @@ namespace Nager.SmtpServerCore.IO
             _sslProtocol = sslStream.SslProtocol;
             _stream = sslStream;
 
+            // The reader of the unprotected connection is left behind with everything that it has read and that has not been
+            // consumed. What arrived in plain text behind STARTTLS is not from the client that the handshake has been made with:
+            // somebody between the two can add commands there, and a server that executes them after the handshake takes them for
+            // commands of the protected client (CVE-2011-0411). Never carry the buffer of the old reader over to the new one.
             Input = PipeReader.Create(_stream);
             Output = PipeWriter.Create(_stream);
+        }
+
+        /// <summary>
+        /// Creates the options that the server makes the handshake with.
+        /// </summary>
+        /// <param name="certificate">The certificate of the server.</param>
+        /// <param name="protocols">The versions of TLS that the endpoint supports.</param>
+        /// <returns>The options for the handshake.</returns>
+        internal static SslServerAuthenticationOptions CreateAuthenticationOptions(X509Certificate certificate, SslProtocols protocols)
+        {
+            return new SslServerAuthenticationOptions
+            {
+                ServerCertificate = certificate,
+                ClientCertificateRequired = false,
+                EnabledSslProtocols = protocols,
+                CertificateRevocationCheckMode = X509RevocationMode.Online,
+
+                // A handshake costs the server far more than the client. A client that could ask for another one on the connection
+                // that it has (TLS 1.2) would get that work for a few bytes, again and again. This is what .NET does when
+                // nothing is said. It is said here so that it does not depend on that.
+                AllowRenegotiation = false
+            };
         }
 
         /// <summary>
