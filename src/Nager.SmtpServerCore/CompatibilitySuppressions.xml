@@ -800,6 +800,13 @@
     <IsBaselineSuppression>true</IsBaselineSuppression>
   </Suppression>
   <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>P:Nager.SmtpServerCore.ISessionContext.SslProtocol</Target>
+    <Left>lib/net10.0/Nager.SmtpServerCore.dll</Left>
+    <Right>lib/net10.0/Nager.SmtpServerCore.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
     <DiagnosticId>CP0008</DiagnosticId>
     <Target>T:Nager.SmtpServerCore.MaxMessageSizeOptions</Target>
     <Left>lib/net10.0/Nager.SmtpServerCore.dll</Left>

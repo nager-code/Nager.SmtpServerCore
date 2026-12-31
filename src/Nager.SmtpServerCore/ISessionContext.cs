@@ -1,6 +1,7 @@
 ﻿using Nager.SmtpServerCore.IO;
 using System;
 using System.Collections.Generic;
+using System.Security.Authentication;
 
 namespace Nager.SmtpServerCore
 {
@@ -48,6 +49,16 @@ namespace Nager.SmtpServerCore
         /// Gets a value indicating whether the connection is encrypted, from the start on a secure endpoint or after STARTTLS.
         /// </summary>
         bool IsSecure { get; }
+
+        /// <summary>
+        /// Gets the version of TLS that the connection is protected with, <see cref="SslProtocols.None"/> as long as it is not encrypted.
+        /// </summary>
+        /// <remarks>
+        /// It is the version that has been negotiated with the client, e.g. <see cref="SslProtocols.Tls13"/>, after STARTTLS and on a
+        /// secure endpoint. On a secure endpoint the handshake follows the SessionCreated event: a handler of that event still reads
+        /// <see cref="SslProtocols.None"/>, the commands and the message store read the negotiated version.
+        /// </remarks>
+        SslProtocols SslProtocol { get; }
 
         /// <summary>
         /// Returns the authentication context.

@@ -193,6 +193,9 @@ namespace Nager.SmtpServerCore
         /// <inheritdoc />
         public bool IsSecure => Pipe?.IsSecure ?? false;
 
+        /// <inheritdoc />
+        public SslProtocols SslProtocol => Pipe?.SslProtocol ?? SslProtocols.None;
+
         /// <summary>
         /// Gets the current transaction.
         /// </summary>

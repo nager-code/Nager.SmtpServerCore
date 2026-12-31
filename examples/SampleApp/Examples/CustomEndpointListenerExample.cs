@@ -3,7 +3,6 @@ using System;
 using System.Buffers;
 using System.IO;
 using System.IO.Pipelines;
-using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -103,7 +102,7 @@ namespace SampleApp.Examples
             public bool IsSecure => _securableDuplexPipe.IsSecure;
 
             /// <inheritdoc />
-            public SslProtocols SslProtocol => (_securableDuplexPipe as SslStream)?.SslProtocol ?? SslProtocols.None;
+            public SslProtocols SslProtocol => _securableDuplexPipe.SslProtocol;
         }
 
         public sealed class LoggingPipeReader : PipeReader

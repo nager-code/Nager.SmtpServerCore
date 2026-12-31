@@ -13,6 +13,7 @@ namespace Nager.SmtpServerCore.IO
     {
         readonly Action _disposeAction;
         Stream? _stream;
+        SslProtocols _sslProtocol;
         bool _disposed;
 
         /// <summary>
@@ -67,6 +68,10 @@ namespace Nager.SmtpServerCore.IO
                 throw;
             }
 
+            // The version does not change any more. It is remembered because the stream does not answer for it once it has been
+            // closed, which the reader does when the session ends: whoever asks then, e.g. a task of the application that kept
+            // the context of the session, would get an ObjectDisposedException in place of an answer.
+            _sslProtocol = sslStream.SslProtocol;
             _stream = sslStream;
 
             Input = PipeReader.Create(_stream);
@@ -121,6 +126,6 @@ namespace Nager.SmtpServerCore.IO
         public bool IsSecure => _stream is SslStream;
 
         /// <inheritdoc />
-        public SslProtocols SslProtocol => (_stream as SslStream)?.SslProtocol ?? SslProtocols.None;
+        public SslProtocols SslProtocol => _stream is SslStream ? _sslProtocol : SslProtocols.None;
     }
 }
