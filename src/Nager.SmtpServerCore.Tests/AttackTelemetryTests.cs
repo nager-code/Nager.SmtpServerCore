@@ -22,6 +22,7 @@ namespace Nager.SmtpServerCore.Tests
     {
         const string RefusedConnections = "smtp.server.refused_connections";
         const string ClientLocks = "smtp.server.client.locks";
+        const string SessionsEndedForErrors = "smtp.server.session.too_many_errors";
 
         static string Plain(string password) => Convert.ToBase64String(Encoding.UTF8.GetBytes($"\0bob\0{password}"));
 
@@ -303,9 +304,56 @@ namespace Nager.SmtpServerCore.Tests
 
             Assert.StartsWith("A connection from 127.0.0.1 to ", refused.Message);
             Assert.Contains(" The limit applies to 127.0.0.1, ", refused.Message);
-            Assert.EndsWith(" The client is 127.0.0.1.", errors.Message);
+            Assert.Contains(" The client is 127.0.0.1, ", errors.Message);
             Assert.StartsWith("The client 127.0.0.1 is locked ", locked.Message);
             Assert.Contains(" The last one came from 127.0.0.1 in session ", locked.Message);
+        }
+
+        [Fact]
+        public async Task ClientWhoseSessionsAreEndedAgainAndAgain_DoesNotFloodTheLog()
+        {
+            var clock = new TestTimeProvider();
+            var log = new TestLoggerFactory();
+            using var meters = new TestMeterFactory();
+            await using var server = TestServer.Start(
+                services: services =>
+                {
+                    services.Add(clock);
+                    services.Add(log);
+                    services.Add(meters);
+                },
+                options: options => options.TrustedNetworks().MaxErrorsPerSession(1));
+
+            async Task HaveASessionEndedAsync(IPAddress? from = null)
+            {
+                using var client = await server.ConnectAndReadGreetingAsync(from);
+
+                Assert.StartsWith("502 ", await client.CommandAsync("XUNKNOWN"));
+                Assert.Equal("421 too many errors", await client.ReadReplyAsync());
+            }
+
+            // a client has all its errors again with every connection, and it may open sixty of them in a minute
+            for (var i = 0; i < 5; i++)
+            {
+                await HaveASessionEndedAsync();
+            }
+
+            await HaveASessionEndedAsync(TestServer.OtherLocalAddress);
+
+            var entries = log.Entries.Where(entry => entry.EventId.Name == "TooManyErrors").ToList();
+
+            Assert.Equal(2, entries.Count);
+            Assert.Contains(" The client is 127.0.0.1, 0 more session(s) ", entries[0].Message);
+            Assert.Contains(" The client is 127.0.0.2, 0 more session(s) ", entries[1].Message);
+            Assert.Equal(6, meters.Sum(SessionsEndedForErrors));
+
+            clock.Advance(ClientLimiter.ReportInterval);
+            await HaveASessionEndedAsync();
+
+            entries = log.Entries.Where(entry => entry.EventId.Name == "TooManyErrors").ToList();
+
+            Assert.Equal(3, entries.Count);
+            Assert.Contains(" The client is 127.0.0.1, 4 more session(s) ", entries[2].Message);
         }
 
         [Fact]
@@ -337,7 +385,14 @@ namespace Nager.SmtpServerCore.Tests
             var entry = Assert.Single(log.Entries, entry => entry.EventId.Name == "TooManyErrors");
 
             Assert.Equal(LogLevel.Warning, entry.Level);
-            Assert.EndsWith(": the session is ended, the server has refused 3 of its commands. The client is 127.0.0.1.", entry.Message);
+            Assert.EndsWith(
+                ": the session is ended, the server has refused 3 of its commands. The client is 127.0.0.1, 0 more session(s) of it that ended like this have not been logged since the last entry.",
+                entry.Message);
+
+            var counted = Assert.Single(meters.Of(SessionsEndedForErrors));
+
+            Assert.Equal(1, counted.Value);
+            Assert.Equal(server.Port, counted.Tags["server.port"]);
 
             // the reply that ended the session is counted like every other reply that refuses something
             Assert.Contains(meters.Of("smtp.server.command.errors"), measurement => Equals(measurement.Tags["smtp.response.status_code"], 421));

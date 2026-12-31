@@ -323,6 +323,7 @@ builder.Services.AddOpenTelemetry()
 | `smtp.server.command.errors` | Counter | `smtp.response.status_code` |
 | `smtp.server.refused_connections` | Counter | `server.port`, `smtp.refusal.reason` (`concurrency`, `rate`, `locked`) |
 | `smtp.server.client.locks` | Counter | |
+| `smtp.server.session.too_many_errors` | Counter | `server.port` |
 
 A session is an activity (`SMTP session`), a message is a child of it (`SMTP DATA`): it starts when the client starts to send the message and ends with the reply of the message store.
 What the message store does, e.g. a call of a database, belongs to the activity of the message.
@@ -338,10 +339,11 @@ An attack is logged as a warning, with the address of the client in a form that 
 |---|---|
 | `ConnectionRefused` | `A connection from 203.0.113.7 to 192.0.2.1:25 has been refused: concurrency. The limit applies to 203.0.113.7, 0 more refusal(s) have not been logged since the last entry for it.` |
 | `ClientLocked` | `The client 203.0.113.7 is locked for 600 s, 10 logins from it have failed. The last one came from 203.0.113.7 in session 6f9619ff-8b86-d011-b42d-00c04fc964ff.` |
-| `TooManyErrors` | `Session 6f9619ff-8b86-d011-b42d-00c04fc964ff: the session is ended, the server has refused 20 of its commands. The client is 203.0.113.7.` |
+| `TooManyErrors` | `Session 6f9619ff-8b86-d011-b42d-00c04fc964ff: the session is ended, the server has refused 20 of its commands. The client is 203.0.113.7, 0 more session(s) of it that ended like this have not been logged since the last entry.` |
 
 A connection is refused for too many sessions at the same time (`concurrency`), too many connections in the period (`rate`) or because its address is locked (`locked`).
-Every one of them is counted in `smtp.server.refused_connections`. The log gets one entry for a client in a minute, a client that floods the server must not fill its log as well.
+Every one of them is counted in `smtp.server.refused_connections`, every session that is ended for its errors in `smtp.server.session.too_many_errors`.
+The log gets one `ConnectionRefused` and one `TooManyErrors` entry for a client in a minute, a client that floods the server must not fill its log as well. An address is locked once in its period.
 For a client with an IPv6 address the limit applies to its network, e.g. `2001:db8:1:2::/64`.
 
 A handler of the application for `SessionCompleted`, `SessionCancelled` or `SessionFaulted` that throws is logged as an error (`EventHandlerFailed`),
@@ -378,8 +380,12 @@ var options = new SmtpServerOptionsBuilder()
 
 ### What the limits of a client cannot do
 
-- **Clients that share an address share its limits** (NAT, a company behind one address). One of them that guesses passwords gets the address locked, and none of them is served until the period is over.
+- **Clients that share an address share its limits**: clients behind NAT, a company behind one address, the hosts of one IPv6 /64 network. One of them that guesses passwords gets the address locked, and none of them is served until the period is over.
 - **A mail server that delivers over many connections at the same time** is told `421` for those beyond `MaxConcurrentSessionsPerClient` and tries them again later. Postfix opens up to 20 connections to one destination by default. Raise the limit or name the server in `TrustedNetworks` if you expect such a sender.
 - **The limits stop one address, not many.** Ten addresses with ten sessions each hold the 100 sessions of the server. Raise `MaxConcurrentSessions`, a session that waits costs little, and keep attackers away from the server: with a firewall, or with a tool like fail2ban that reads the warnings `ConnectionRefused`, `ClientLocked` and `TooManyErrors` (see the log entries above).
+  Somebody with a larger IPv6 network than a /64 has many clients as well, a /56 has 256 of them.
+- **The limit of errors belongs to a session.** A client that connects again has all its errors again, and so has a client that delivers a message in between. With the defaults one address can still try about 1,200 recipients in a minute, 60 connections with 20 of them each.
+  Every one of those sessions is counted and reported (`TooManyErrors`): block the address on that, or lower `MaxConnectionsPerClient`.
+- **A period starts with the first connection or failed login that is counted**, the next ones do not move it. Around the end of a period a client can have up to twice the limit within a short time.
 - **The server does not judge the sender of a message.** SPF, DKIM, DMARC and blocklists belong in a mailbox filter or behind the message store.
 - **An own `IEndpointListener` has to report the address of the client** (`EndpointListener.RemoteEndPointKey`), the limits do not apply to a connection without one.

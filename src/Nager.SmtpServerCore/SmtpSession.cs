@@ -130,7 +130,11 @@ namespace Nager.SmtpServerCore
 
                 if (context.HasTooManyErrors && context.IsQuitRequested == false)
                 {
-                    context.Telemetry.TooManyErrors(context);
+                    // a client that is not counted, e.g. one of a trusted network, cannot fill the log with this either: it is trusted
+                    var unreported = 0;
+                    var report = context.Client?.ReportTooManyErrors(out unreported) ?? true;
+
+                    context.Telemetry.TooManyErrors(context, report, unreported);
 
                     // The client goes on although the server refuses what it sends. Not 221: a client that already sent its next
                     // command would take that for the positive reply to it.

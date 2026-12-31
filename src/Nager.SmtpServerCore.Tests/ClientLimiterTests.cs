@@ -626,6 +626,71 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Equal(0, limiter.TrackedClients);
         }
 
+        [Fact]
+        public void SessionsOfAClientThatAreEndedForTheirErrors_AreReportedOnceInTheInterval()
+        {
+            var limiter = Create(options => options.MaxConcurrentSessionsPerClient(5));
+            var admission = Admit(limiter, Client);
+            var other = Admit(limiter, OtherClient);
+
+            Assert.True(admission.ReportTooManyErrors(out var unreported));
+            Assert.Equal(0, unreported);
+
+            for (var i = 0; i < 7; i++)
+            {
+                Assert.False(admission.ReportTooManyErrors(out _));
+            }
+
+            // another client has its own entry
+            Assert.True(other.ReportTooManyErrors(out _));
+
+            _clock.Advance(ClientLimiter.ReportInterval - TimeSpan.FromTicks(1));
+            Assert.False(admission.ReportTooManyErrors(out _));
+
+            _clock.Advance(TimeSpan.FromTicks(1));
+            Assert.True(admission.ReportTooManyErrors(out unreported));
+            Assert.Equal(8, unreported);
+        }
+
+        [Fact]
+        public void EntryForARefusal_DoesNotKeepTheEntryForAnEndedSessionOutOfTheLog()
+        {
+            var limiter = Create(options => options.MaxConcurrentSessionsPerClient(1));
+            var admission = Admit(limiter, Client);
+
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out var refused));
+            Assert.True(refused.Report);
+
+            // they are two things that an operator wants to know about, each of them once in the interval
+            Assert.True(admission.ReportTooManyErrors(out _));
+            Assert.False(admission.ReportTooManyErrors(out _));
+
+            Assert.Equal(ClientRefusal.TooManySessions, limiter.TryAdmit(Client, out _, out refused));
+            Assert.False(refused.Report);
+        }
+
+        [Fact]
+        public void ClientWhoseSessionHasBeenEndedForItsErrors_IsRememberedUntilThatMayBeReportedAgain()
+        {
+            var limiter = Create(options => options.MaxConcurrentSessionsPerClient(5));
+
+            // the client would be forgotten with its session, and the next one that is ended would be the first again
+            for (var i = 0; i < 10; i++)
+            {
+                var admission = Admit(limiter, Client);
+
+                Assert.Equal(i == 0, admission.ReportTooManyErrors(out _));
+                admission.Release();
+            }
+
+            Assert.Equal(1, limiter.TrackedClients);
+
+            _clock.Advance(ClientLimiter.ReportInterval);
+            Admit(limiter, Client).Release();
+
+            Assert.Equal(0, limiter.TrackedClients);
+        }
+
         [Theory]
         [InlineData("203.0.113.7", "203.0.113.7")]
         [InlineData("::ffff:203.0.113.7", "203.0.113.7")]

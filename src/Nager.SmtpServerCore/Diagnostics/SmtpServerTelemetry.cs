@@ -508,14 +508,32 @@ namespace Nager.SmtpServerCore.Diagnostics
         }
 
         /// <summary>
-        /// A session is ended because the server has refused too many of its commands. The reply that ends it is counted with the others.
+        /// A session is ended because the server has refused too many of its commands. Every such session is counted. The log gets an
+        /// entry when the limiter says so: a client can have a session ended like this with every connection that it may open.
         /// </summary>
         /// <param name="context">The session.</param>
-        internal void TooManyErrors(SmtpSessionContext context)
+        /// <param name="report">true if the log gets an entry.</param>
+        /// <param name="unreported">The number of such sessions of the client that the log got no entry for since the last one.</param>
+        internal void TooManyErrors(SmtpSessionContext context, bool report, int unreported)
         {
             try
             {
-                LogTooManyErrors(context.SessionId, context.Errors, RemoteAddress(context));
+                var localEndPoint = GetEndPoint(context, EndpointListener.LocalEndPointKey) ?? context.EndpointDefinition.Endpoint;
+
+                _instruments.SessionsEndedForErrors.Add(1, SmtpServerInstruments.Port((localEndPoint as IPEndPoint)?.Port ?? 0));
+            }
+            catch (Exception)
+            {
+            }
+
+            if (report == false)
+            {
+                return;
+            }
+
+            try
+            {
+                LogTooManyErrors(context.SessionId, context.Errors, RemoteAddress(context), unreported);
             }
             catch (Exception)
             {
@@ -606,8 +624,8 @@ namespace Nager.SmtpServerCore.Diagnostics
         [LoggerMessage(21, LogLevel.Error, "Session {SessionId}: a service of the application failed, the client has been answered with {ReplyCode}.", EventName = "ServiceFailed")]
         partial void LogServiceFailed(Guid sessionId, int replyCode, Exception exception);
 
-        [LoggerMessage(22, LogLevel.Warning, "Session {SessionId}: the session is ended, the server has refused {Errors} of its commands. The client is {RemoteAddress}.", EventName = "TooManyErrors")]
-        partial void LogTooManyErrors(Guid sessionId, int errors, IPAddress? remoteAddress);
+        [LoggerMessage(22, LogLevel.Warning, "Session {SessionId}: the session is ended, the server has refused {Errors} of its commands. The client is {RemoteAddress}, {Unreported} more session(s) of it that ended like this have not been logged since the last entry.", EventName = "TooManyErrors")]
+        partial void LogTooManyErrors(Guid sessionId, int errors, IPAddress? remoteAddress, int unreported);
 
         [LoggerMessage(30, LogLevel.Debug, "Session {SessionId}: {User} authenticated with {Method}.", EventName = "AuthenticationSucceeded")]
         partial void LogAuthenticationSucceeded(Guid sessionId, string? user, string method);

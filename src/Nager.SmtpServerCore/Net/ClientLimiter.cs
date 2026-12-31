@@ -149,6 +149,14 @@ namespace Nager.SmtpServerCore.Net
         internal bool AuthenticationFailed(out bool lockedNow) => _limiter.AuthenticationFailed(Key, out lockedNow);
 
         /// <summary>
+        /// Decides whether the log gets an entry for a session of the client that is ended for its errors: one entry for a client in
+        /// <see cref="ClientLimiter.ReportInterval"/>, as for its connections that are refused.
+        /// </summary>
+        /// <param name="unreported">The number of such sessions of the client that the log got no entry for since the last one.</param>
+        /// <returns>true if the log gets an entry.</returns>
+        internal bool ReportTooManyErrors(out int unreported) => _limiter.ReportTooManyErrors(Key, out unreported);
+
+        /// <summary>
         /// Gives the place back when the session has ended, only the first call does.
         /// </summary>
         internal void Release()
@@ -404,25 +412,64 @@ namespace Nager.SmtpServerCore.Net
         }
 
         /// <summary>
+        /// Decides whether the log gets an entry for a session that is ended for its errors.
+        /// </summary>
+        /// <param name="key">The key of the client.</param>
+        /// <param name="unreported">The number of such sessions of the client that the log got no entry for since the last one.</param>
+        /// <returns>true if the log gets an entry.</returns>
+        internal bool ReportTooManyErrors(ClientKey key, out int unreported)
+        {
+            lock (_gate)
+            {
+                // an address with a session is not forgotten
+                if (_clients.TryGetValue(key, out var client) == false)
+                {
+                    unreported = 0;
+
+                    return true;
+                }
+
+                return Report(ref client.EndedSessions, out unreported);
+            }
+        }
+
+        /// <summary>
         /// Decides whether the log gets an entry for a refusal.
         /// </summary>
         RefusedClient Refused(ClientKey key, Client client)
         {
-            if (client.RefusalReported && HasPassed(client.RefusalReportedAt, ReportInterval) == false)
-            {
-                client.UnreportedRefusals++;
+            return new RefusedClient(key, Report(ref client.Refusals, out var unreported), unreported);
+        }
 
-                return new RefusedClient(key, false, 0);
+        /// <summary>
+        /// Decides whether the log gets an entry for something that a client can do as often as it likes.
+        /// </summary>
+        /// <param name="reports">What has been reported about the client.</param>
+        /// <param name="unreported">The number of times that the log got no entry since the last one.</param>
+        /// <returns>true if the log gets an entry.</returns>
+        bool Report(ref Reports reports, out int unreported)
+        {
+            if (IsQuiet(reports))
+            {
+                reports.Unreported++;
+                unreported = 0;
+
+                return false;
             }
 
-            var unreported = client.UnreportedRefusals;
+            unreported = reports.Unreported;
 
-            client.RefusalReported = true;
-            client.RefusalReportedAt = _timeProvider.GetTimestamp();
-            client.UnreportedRefusals = 0;
+            reports.Reported = true;
+            reports.ReportedAt = _timeProvider.GetTimestamp();
+            reports.Unreported = 0;
 
-            return new RefusedClient(key, true, unreported);
+            return true;
         }
+
+        /// <summary>
+        /// Returns a value indicating whether the log has got an entry about a client so recently that it does not get another one.
+        /// </summary>
+        bool IsQuiet(Reports reports) => reports.Reported && HasPassed(reports.ReportedAt, ReportInterval) == false;
 
         bool IsTrusted(IPAddress address)
         {
@@ -458,7 +505,8 @@ namespace Nager.SmtpServerCore.Net
                 && (client.Connections == 0 || HasPassed(client.ConnectionsSince, _connectionPeriod))
                 && (client.Failures == 0 || HasPassed(client.FailuresSince, _failurePeriod))
                 && IsLocked(client) == false
-                && (client.RefusalReported == false || HasPassed(client.RefusalReportedAt, ReportInterval));
+                && IsQuiet(client.Refusals) == false
+                && IsQuiet(client.EndedSessions) == false;
         }
 
         /// <summary>
@@ -504,9 +552,18 @@ namespace Nager.SmtpServerCore.Net
             internal bool IsLocked;
             internal long LockedSince;
 
-            internal bool RefusalReported;
-            internal long RefusalReportedAt;
-            internal int UnreportedRefusals;
+            internal Reports Refusals;
+            internal Reports EndedSessions;
+        }
+
+        /// <summary>
+        /// What the log has been told about something that a client can do as often as it likes.
+        /// </summary>
+        struct Reports
+        {
+            internal bool Reported;
+            internal long ReportedAt;
+            internal int Unreported;
         }
     }
 }

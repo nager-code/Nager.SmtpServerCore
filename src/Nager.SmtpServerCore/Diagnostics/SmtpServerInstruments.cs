@@ -52,6 +52,11 @@ namespace Nager.SmtpServerCore.Diagnostics
                 "{connection}",
                 "The number of connections that have been closed because of a limit per client, by the reason.");
 
+            SessionsEndedForErrors = meter.CreateCounter<long>(
+                "smtp.server.session.too_many_errors",
+                "{session}",
+                "The number of sessions that have been ended because the server refused too many of their commands.");
+
             ClientLocks = meter.CreateCounter<long>(
                 "smtp.server.client.locks",
                 "{lock}",
@@ -71,6 +76,8 @@ namespace Nager.SmtpServerCore.Diagnostics
         internal Counter<long> CommandErrors { get; }
 
         internal Counter<long> RefusedConnections { get; }
+
+        internal Counter<long> SessionsEndedForErrors { get; }
 
         internal Counter<long> ClientLocks { get; }
 
