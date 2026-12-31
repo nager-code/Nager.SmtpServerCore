@@ -1,5 +1,6 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.Net;
+using Nager.SmtpServerCore.Protocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -37,8 +38,19 @@ namespace Nager.SmtpServerCore
         readonly SmtpServerOptions _options;
         readonly ServiceSource _serviceSource;
         readonly SmtpSessionManager _sessionManager;
+        readonly ClientLimiter _clientLimiter;
+        int _refusalsInProgress;
         static readonly TimeSpan MinAcceptRetryDelay = TimeSpan.FromMilliseconds(10);
         static readonly TimeSpan MaxAcceptRetryDelay = TimeSpan.FromSeconds(1);
+
+        /// <summary>
+        /// The number of clients that are told at the same time why they are not served, the others are refused without a word.
+        /// </summary>
+        const int MaxRefusalsInProgress = 64;
+
+        // 421: the client may come back later
+        static readonly SmtpResponse TooManyConnections = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "too many connections from your address");
+        static readonly SmtpResponse TooManyAuthenticationFailures = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "too many failed authentication attempts from your address");
 
         readonly CancellationTokenSource _shutdownTokenSource = new CancellationTokenSource();
         readonly CancellationTokenSource _sessionTokenSource = new CancellationTokenSource();
@@ -93,6 +105,7 @@ namespace Nager.SmtpServerCore
             _options = options;
             _serviceSource = serviceSource;
             _sessionManager = new SmtpSessionManager(this, options.MaxConcurrentSessions);
+            _clientLimiter = new ClientLimiter(options, serviceSource.TimeProvider);
             _listenerToken = _shutdownTokenSource.Token;
             _sessionToken = _sessionTokenSource.Token;
         }
@@ -592,8 +605,74 @@ namespace Nager.SmtpServerCore
 
                 if (sessionContext.Pipe != null)
                 {
-                    _sessionManager.Run(sessionContext, sessionToken);
+                    var refusal = _clientLimiter.TryAdmit(sessionContext.RemoteAddress, out var admission);
+
+                    if (refusal == ClientRefusal.None)
+                    {
+                        sessionContext.Client = admission;
+
+                        _sessionManager.Run(sessionContext, sessionToken);
+                    }
+                    else
+                    {
+                        Refuse(sessionContext, refusal);
+                    }
                 }
+            }
+        }
+
+        /// <summary>
+        /// Closes the connection of a client that is not served at the moment. It never becomes a session:
+        /// it does not take a session slot and the application is not told about it.
+        /// </summary>
+        /// <param name="sessionContext">The context with the connection of the client.</param>
+        /// <param name="refusal">The reason why the client is not served.</param>
+        void Refuse(SmtpSessionContext sessionContext, ClientRefusal refusal)
+        {
+            // On a secure endpoint the client waits for the handshake, and the handshake is the most expensive part of a session:
+            // a client that is refused does not get the server to do it. Whoever floods the server is not told either.
+            if (sessionContext.EndpointDefinition.IsSecure || Interlocked.Increment(ref _refusalsInProgress) > MaxRefusalsInProgress)
+            {
+                if (sessionContext.EndpointDefinition.IsSecure == false)
+                {
+                    Interlocked.Decrement(ref _refusalsInProgress);
+                }
+
+                Close(sessionContext);
+
+                return;
+            }
+
+            var response = refusal == ClientRefusal.Locked ? TooManyAuthenticationFailures : TooManyConnections;
+
+            // The loop that accepts the connections does not wait for a client that does not read what it is told.
+            _ = RefuseAsync(sessionContext, response);
+        }
+
+        async Task RefuseAsync(SmtpSessionContext sessionContext, SmtpResponse response)
+        {
+            try
+            {
+                // it gives the client a moment to read the reply and does not fail
+                await SmtpSession.WriteFarewellAsync(sessionContext, response).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _refusalsInProgress);
+
+                Close(sessionContext);
+            }
+        }
+
+        static void Close(SmtpSessionContext sessionContext)
+        {
+            try
+            {
+                sessionContext.Pipe.Dispose();
+            }
+            catch (Exception)
+            {
+                // the client is gone already
             }
         }
 

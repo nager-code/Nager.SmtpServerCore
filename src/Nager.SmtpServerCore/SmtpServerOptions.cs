@@ -2,6 +2,7 @@
 using Nager.SmtpServerCore.Protocol;
 using System;
 using System.Collections.Generic;
+using System.Net;
 
 namespace Nager.SmtpServerCore
 {
@@ -38,6 +39,50 @@ namespace Nager.SmtpServerCore
         /// The maximum number of authentication attempts.
         /// </summary>
         public int MaxAuthenticationAttempts { get; internal set; }
+
+        /// <summary>
+        /// Gets the maximum number of sessions that one client may have at the same time, 0 for no limit.
+        /// A client that connects once more is told to come back later (421) and its connection is closed.
+        /// </summary>
+        /// <remarks>
+        /// A client is told from another by its address, with IPv6 by its /64 network. Without this limit one address can take
+        /// all the sessions of the server (<see cref="MaxConcurrentSessions"/>) and nobody else is served.
+        /// The limits per client do not apply to the <see cref="TrustedNetworks"/>, and not to a client whose address is not known:
+        /// an own <see cref="Net.IEndpointListener"/> reports it with <see cref="Net.EndpointListener.RemoteEndPointKey"/>.
+        /// </remarks>
+        public int MaxConcurrentSessionsPerClient { get; internal set; }
+
+        /// <summary>
+        /// Gets the maximum number of connections that one client may open within <see cref="ConnectionsPerClientPeriod"/>, 0 for no limit.
+        /// A client that connects once more is told to come back later (421) and its connection is closed.
+        /// </summary>
+        public int MaxConnectionsPerClient { get; internal set; }
+
+        /// <summary>
+        /// Gets the period that <see cref="MaxConnectionsPerClient"/> applies to, it starts with the first connection that is counted.
+        /// </summary>
+        public TimeSpan ConnectionsPerClientPeriod { get; internal set; }
+
+        /// <summary>
+        /// Gets the maximum number of logins of one client that may fail within <see cref="AuthenticationFailuresPerClientPeriod"/>,
+        /// 0 for no limit. The address of the client is locked for the same period then: its sessions end with the next AUTH command
+        /// and its connections are refused (421).
+        /// </summary>
+        /// <remarks>
+        /// <see cref="MaxAuthenticationAttempts"/> limits the attempts of one session, a client that connects again has them again.
+        /// This limit is the one that keeps a client from guessing passwords.
+        /// </remarks>
+        public int MaxAuthenticationFailuresPerClient { get; internal set; }
+
+        /// <summary>
+        /// Gets the period that <see cref="MaxAuthenticationFailuresPerClient"/> applies to and that an address is locked for.
+        /// </summary>
+        public TimeSpan AuthenticationFailuresPerClientPeriod { get; internal set; }
+
+        /// <summary>
+        /// Gets the networks whose clients the limits per client do not apply to, by default the addresses of the host itself (loopback).
+        /// </summary>
+        public IReadOnlyList<IPNetwork> TrustedNetworks { get; internal set; } = SmtpServerOptionsBuilder.DefaultTrustedNetworks;
 
         /// <summary>
         /// Gets the SMTP server name.

@@ -2,6 +2,7 @@
 using Nager.SmtpServerCore.Protocol;
 using System;
 using System.Collections.Generic;
+using System.Net;
 
 namespace Nager.SmtpServerCore
 {
@@ -23,6 +24,30 @@ namespace Nager.SmtpServerCore
         public const int DefaultMaxMessageSize = 25 * 1024 * 1024;
 
         /// <summary>
+        /// The default number of sessions that one client may have at the same time.
+        /// </summary>
+        public const int DefaultMaxConcurrentSessionsPerClient = 10;
+
+        /// <summary>
+        /// The default number of connections that one client may open within a minute.
+        /// </summary>
+        public const int DefaultMaxConnectionsPerClient = 60;
+
+        /// <summary>
+        /// The default number of logins of one client that may fail within ten minutes.
+        /// </summary>
+        public const int DefaultMaxAuthenticationFailuresPerClient = 10;
+
+        /// <summary>
+        /// The networks that the limits per client do not apply to by default: the addresses of the host itself (loopback).
+        /// </summary>
+        public static IReadOnlyList<IPNetwork> DefaultTrustedNetworks { get; } =
+        [
+            new IPNetwork(IPAddress.Parse("127.0.0.0"), 8),
+            new IPNetwork(IPAddress.IPv6Loopback, 128),
+        ];
+
+        /// <summary>
         /// Builds the options that have been set and returns the built instance.
         /// </summary>
         /// <returns>The server options that have been set.</returns>
@@ -35,6 +60,11 @@ namespace Nager.SmtpServerCore
                 MaxRetryCount = 5,
                 MaxRcptToCount = 10,
                 MaxAuthenticationAttempts = 3,
+                MaxConcurrentSessionsPerClient = DefaultMaxConcurrentSessionsPerClient,
+                MaxConnectionsPerClient = DefaultMaxConnectionsPerClient,
+                ConnectionsPerClientPeriod = TimeSpan.FromMinutes(1),
+                MaxAuthenticationFailuresPerClient = DefaultMaxAuthenticationFailuresPerClient,
+                AuthenticationFailuresPerClientPeriod = TimeSpan.FromMinutes(10),
                 CommandWaitTimeout = TimeSpan.FromMinutes(5),
                 MaxLineLength = DefaultMaxLineLength,
                 CustomSmtpGreeting = null,
@@ -251,6 +281,109 @@ namespace Nager.SmtpServerCore
             _setters.Add(options => options.MaxAuthenticationAttempts = value);
 
             return this;
+        }
+
+        /// <summary>
+        /// Sets the maximum number of sessions that one client may have at the same time, the default is <see cref="DefaultMaxConcurrentSessionsPerClient"/>.
+        /// A client that connects once more is told to come back later (421) and its connection is closed.
+        /// </summary>
+        /// <param name="value">The maximum number of sessions of one client, 0 for no limit.</param>
+        /// <returns>A OptionsBuilder to continue building on.</returns>
+        /// <remarks>
+        /// A client is told from another by its address, with IPv6 by its /64 network. Without the limit one address can take all
+        /// the sessions of the server. Clients that connect through the same relay or gateway share an address:
+        /// add it to the <see cref="TrustedNetworks"/> or raise the limit.
+        /// </remarks>
+        public SmtpServerOptionsBuilder MaxConcurrentSessionsPerClient(int value)
+        {
+            if (value < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), "The maximum number of sessions per client must not be negative.");
+            }
+
+            _setters.Add(options => options.MaxConcurrentSessionsPerClient = value);
+
+            return this;
+        }
+
+        /// <summary>
+        /// Sets the maximum number of connections that one client may open within a period,
+        /// the default is <see cref="DefaultMaxConnectionsPerClient"/> within a minute.
+        /// A client that connects once more is told to come back later (421) and its connection is closed.
+        /// </summary>
+        /// <param name="count">The maximum number of connections of one client within the period, 0 for no limit.</param>
+        /// <param name="period">The period, it starts with the first connection that is counted. It must be greater than zero unless the count is 0.</param>
+        /// <returns>A OptionsBuilder to continue building on.</returns>
+        public SmtpServerOptionsBuilder MaxConnectionsPerClient(int count, TimeSpan period)
+        {
+            ValidateLimit(count, period, nameof(count), nameof(period));
+
+            _setters.Add(options =>
+            {
+                options.MaxConnectionsPerClient = count;
+                options.ConnectionsPerClientPeriod = period;
+            });
+
+            return this;
+        }
+
+        /// <summary>
+        /// Sets the maximum number of logins of one client that may fail within a period,
+        /// the default is <see cref="DefaultMaxAuthenticationFailuresPerClient"/> within ten minutes.
+        /// The address of the client is locked for the same period then: its sessions end with the next AUTH command
+        /// and its connections are refused (421).
+        /// </summary>
+        /// <param name="count">The maximum number of failed logins of one client within the period, 0 for no limit.</param>
+        /// <param name="period">The period, it starts with the first failure that is counted. It must be greater than zero unless the count is 0.</param>
+        /// <returns>A OptionsBuilder to continue building on.</returns>
+        /// <remarks>
+        /// <see cref="MaxAuthenticationAttempts"/> limits the attempts of one session, a client that connects again has them again.
+        /// A login that succeeds does not give the client its failed attempts back, otherwise one known password would be enough to guess the others.
+        /// Users that share an address, e.g. behind the same router, are locked together.
+        /// </remarks>
+        public SmtpServerOptionsBuilder MaxAuthenticationFailuresPerClient(int count, TimeSpan period)
+        {
+            ValidateLimit(count, period, nameof(count), nameof(period));
+
+            _setters.Add(options =>
+            {
+                options.MaxAuthenticationFailuresPerClient = count;
+                options.AuthenticationFailuresPerClientPeriod = period;
+            });
+
+            return this;
+        }
+
+        /// <summary>
+        /// Sets the networks whose clients the limits per client do not apply to, e.g. an own relay that all messages come from.
+        /// They replace the default, which is the host itself (<see cref="DefaultTrustedNetworks"/>).
+        /// </summary>
+        /// <param name="networks">The trusted networks, none to apply the limits to every client.</param>
+        /// <returns>A OptionsBuilder to continue building on.</returns>
+        public SmtpServerOptionsBuilder TrustedNetworks(params IPNetwork[] networks)
+        {
+            ArgumentNullException.ThrowIfNull(networks);
+
+            // the caller cannot change the networks afterwards
+            IReadOnlyList<IPNetwork> trustedNetworks = Array.AsReadOnly((IPNetwork[])networks.Clone());
+
+            _setters.Add(options => options.TrustedNetworks = trustedNetworks);
+
+            return this;
+        }
+
+        static void ValidateLimit(int count, TimeSpan period, string countName, string periodName)
+        {
+            if (count < 0)
+            {
+                throw new ArgumentOutOfRangeException(countName, "The limit must not be negative.");
+            }
+
+            if (count > 0 && period <= TimeSpan.Zero)
+            {
+                // a period that is over at once would never count more than one
+                throw new ArgumentOutOfRangeException(periodName, "The period of a limit must be greater than zero.");
+            }
         }
 
         /// <summary>

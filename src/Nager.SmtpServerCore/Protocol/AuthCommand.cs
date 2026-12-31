@@ -86,6 +86,13 @@ namespace Nager.SmtpServerCore.Protocol
                 return false;
             }
 
+            if (session.Client is { IsLocked: true })
+            {
+                // Too many logins from this address have failed, in this session or in others. The credentials are not looked at:
+                // an answer would tell the client whether its next guess was right.
+                throw new SmtpResponseException(TooManyAuthenticationAttempts, true);
+            }
+
             var result = await AuthenticateAsync(session, cancellationToken).ConfigureAwait(false);
 
             if (result.IsInvalid)
@@ -97,6 +104,13 @@ namespace Nager.SmtpServerCore.Protocol
             if (result.IsAuthenticated == false)
             {
                 var remaining = session.ServerOptions.MaxAuthenticationAttempts - ++session.AuthenticationAttempts;
+
+                if (session.Client?.AuthenticationFailed(out _) == true)
+                {
+                    // the attempts of the session are worth nothing when its address is locked
+                    remaining = 0;
+                }
+
                 var response = new SmtpResponse(SmtpReplyCode.AuthenticationFailed, $"authentication failed, {remaining} attempt(s) remaining.");
 
                 await session.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);

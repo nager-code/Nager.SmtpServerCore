@@ -179,7 +179,7 @@ namespace Nager.SmtpServerCore
         /// <param name="context">The session context.</param>
         /// <param name="response">The last reply of the session.</param>
         /// <returns>A task that completes when the reply has been written or the client did not read it in time.</returns>
-        static Task WriteFarewellAsync(SmtpSessionContext context, SmtpResponse response)
+        internal static Task WriteFarewellAsync(SmtpSessionContext context, SmtpResponse response)
         {
             try
             {

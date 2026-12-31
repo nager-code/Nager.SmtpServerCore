@@ -139,9 +139,18 @@ namespace Nager.SmtpServerCore
                 }
                 finally
                 {
-                    if (sessionSlotAcquired)
+                    try
                     {
-                        _sessionLimitSemaphore.Release();
+                        // Before the slot: the loop that accepts the connections goes on when the slot is free, and the next
+                        // connection of the same client must not be counted while this session still is.
+                        handle.SessionContext.Client?.Release();
+                    }
+                    finally
+                    {
+                        if (sessionSlotAcquired)
+                        {
+                            _sessionLimitSemaphore.Release();
+                        }
                     }
                 }
             }

@@ -1,9 +1,11 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.Diagnostics;
 using Nager.SmtpServerCore.IO;
+using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Protocol;
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
@@ -110,6 +112,24 @@ namespace Nager.SmtpServerCore
         internal SmtpCommandContext CommandContext => _commandContext ??= new SmtpCommandContext(this);
 
         internal TimeProvider TimeProvider => _serviceSource.TimeProvider;
+
+        /// <summary>
+        /// Gets or sets the place of the session among the sessions of its client, null when no limit per client applies to it.
+        /// </summary>
+        internal ClientAdmission? Client { get; set; }
+
+        /// <summary>
+        /// Gets the address of the client, null if the listener of the endpoint did not report one.
+        /// </summary>
+        internal IPAddress? RemoteAddress
+        {
+            get
+            {
+                return Properties.TryGetValue(EndpointListener.RemoteEndPointKey, out var value) && value is IPEndPoint endPoint
+                    ? endPoint.Address
+                    : null;
+            }
+        }
 
         /// <summary>
         /// Gets the log, the metrics and the activities of the server.

@@ -121,11 +121,18 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         public string DescribeFaults() => Faults.IsEmpty ? "no session faulted" : $"session faulted with: {string.Join(" | ", Faults)}";
 
         /// <summary>
+        /// Another address of the host than the one that the clients of the tests connect from. To the server it is another client.
+        /// </summary>
+        public static IPAddress OtherLocalAddress { get; } = IPAddress.Parse("127.0.0.2");
+
+        /// <summary>
         /// Connects a client without reading the greeting.
         /// </summary>
-        public async Task<TestClient> ConnectAsync(int endpointIndex = 0)
+        /// <param name="endpointIndex">The index of the endpoint to connect to.</param>
+        /// <param name="from">The address that the client connects from, 127.0.0.1 if it is null.</param>
+        public async Task<TestClient> ConnectAsync(int endpointIndex = 0, IPAddress? from = null)
         {
-            var tcpClient = new TcpClient();
+            var tcpClient = from == null ? new TcpClient() : new TcpClient(new IPEndPoint(from, 0));
             await tcpClient.ConnectAsync(new IPEndPoint(IPAddress.Loopback, _ports[endpointIndex]));
 
             return new TestClient(tcpClient);
@@ -134,9 +141,10 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         /// <summary>
         /// Connects a client and reads the greeting.
         /// </summary>
-        public async Task<TestClient> ConnectAndReadGreetingAsync()
+        /// <param name="from">The address that the client connects from, 127.0.0.1 if it is null.</param>
+        public async Task<TestClient> ConnectAndReadGreetingAsync(IPAddress? from = null)
         {
-            var client = await ConnectAsync();
+            var client = await ConnectAsync(from: from);
             await client.ReadReplyAsync();
 
             return client;

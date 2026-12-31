@@ -1,6 +1,7 @@
 ﻿using Nager.SmtpServerCore.ComponentModel;
 using Nager.SmtpServerCore.Tests.Helpers;
 using System;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -32,6 +33,72 @@ namespace Nager.SmtpServerCore.Tests
             Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxRetryCount(value));
             Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxRcptToCount(value));
             Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxAuthenticationAttempts(value));
+        }
+
+        [Fact]
+        public void LimitsPerClient_AreActiveWithoutBeingSet()
+        {
+            var options = new SmtpServerOptionsBuilder().Build();
+
+            // a server that nobody has configured must not be taken from its clients by one address
+            Assert.Equal(10, options.MaxConcurrentSessionsPerClient);
+            Assert.Equal(60, options.MaxConnectionsPerClient);
+            Assert.Equal(TimeSpan.FromMinutes(1), options.ConnectionsPerClientPeriod);
+            Assert.Equal(10, options.MaxAuthenticationFailuresPerClient);
+            Assert.Equal(TimeSpan.FromMinutes(10), options.AuthenticationFailuresPerClientPeriod);
+
+            // the host itself is trusted, with both of its address families
+            Assert.Equal(SmtpServerOptionsBuilder.DefaultTrustedNetworks, options.TrustedNetworks);
+            Assert.Contains(options.TrustedNetworks, network => network.Contains(IPAddress.Loopback));
+            Assert.Contains(options.TrustedNetworks, network => network.Contains(IPAddress.IPv6Loopback));
+            Assert.DoesNotContain(options.TrustedNetworks, network => network.Contains(IPAddress.Parse("10.0.0.1")));
+        }
+
+        [Fact]
+        public void LimitsPerClient_CanBeSetAndTurnedOff()
+        {
+            var options = new SmtpServerOptionsBuilder()
+                .MaxConcurrentSessionsPerClient(3)
+                .MaxConnectionsPerClient(7, TimeSpan.FromSeconds(30))
+                .MaxAuthenticationFailuresPerClient(0, TimeSpan.Zero)
+                .Build();
+
+            Assert.Equal(3, options.MaxConcurrentSessionsPerClient);
+            Assert.Equal(7, options.MaxConnectionsPerClient);
+            Assert.Equal(TimeSpan.FromSeconds(30), options.ConnectionsPerClientPeriod);
+            Assert.Equal(0, options.MaxAuthenticationFailuresPerClient);
+            Assert.Equal(0, new SmtpServerOptionsBuilder().MaxConcurrentSessionsPerClient(0).Build().MaxConcurrentSessionsPerClient);
+        }
+
+        [Fact]
+        public void LimitPerClient_MustNotBeNegative_AndNeedsAPeriod()
+        {
+            var builder = new SmtpServerOptionsBuilder();
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxConcurrentSessionsPerClient(-1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxConnectionsPerClient(-1, TimeSpan.FromMinutes(1)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxAuthenticationFailuresPerClient(-1, TimeSpan.FromMinutes(1)));
+
+            // a period that is over at once would never count more than one
+            Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxConnectionsPerClient(5, TimeSpan.Zero));
+            Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxConnectionsPerClient(5, TimeSpan.FromSeconds(-1)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => builder.MaxAuthenticationFailuresPerClient(5, TimeSpan.Zero));
+        }
+
+        [Fact]
+        public void TrustedNetworks_ReplaceTheDefault_AndCannotBeChangedAfterwards()
+        {
+            var networks = new[] { IPNetwork.Parse("10.0.0.0/8") };
+            var options = new SmtpServerOptionsBuilder().TrustedNetworks(networks).Build();
+
+            networks[0] = IPNetwork.Parse("0.0.0.0/0");
+
+            Assert.Equal(IPNetwork.Parse("10.0.0.0/8"), Assert.Single(options.TrustedNetworks));
+            Assert.Empty(new SmtpServerOptionsBuilder().TrustedNetworks().Build().TrustedNetworks);
+            Assert.Throws<ArgumentNullException>(() => new SmtpServerOptionsBuilder().TrustedNetworks(null!));
+
+            // the list of the defaults is not one that an application can change either
+            Assert.Throws<NotSupportedException>(() => ((System.Collections.Generic.IList<IPNetwork>)SmtpServerOptionsBuilder.DefaultTrustedNetworks).Add(default));
         }
 
         [Theory]
