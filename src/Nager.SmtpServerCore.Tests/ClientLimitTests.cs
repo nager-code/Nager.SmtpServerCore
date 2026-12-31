@@ -51,7 +51,8 @@ namespace Nager.SmtpServerCore.Tests
                         services.Add(clock);
                     }
                 },
-                builder => options(builder.TrustedNetworks()));
+                // it is the logins that these tests count, not the sessions that the server has not released yet
+                builder => options(builder.TrustedNetworks().MaxConcurrentSessionsPerClient(0)));
         }
 
         static async Task<TestClient> ConnectForLoginAsync(TestServer server)
@@ -131,6 +132,7 @@ namespace Nager.SmtpServerCore.Tests
 
                 Assert.Equal("221 bye", await client.CommandAsync("QUIT"));
                 await server.WaitForEndedSessionsAsync(i + 1);
+                await server.WaitForReleasedSessionsAsync();
             }
         }
 
@@ -142,11 +144,13 @@ namespace Nager.SmtpServerCore.Tests
             for (var i = 0; i < 5; i++)
             {
                 // the client just goes away, the way a client does that is not interested in the protocol
-                using (await server.ConnectAndReadGreetingAsync())
+                using (var gone = await server.ConnectAsync())
                 {
+                    Assert.Equal("220 localhost ESMTP ready", await gone.ReadReplyAsync());
                 }
 
                 await server.WaitForEndedSessionsAsync(i + 1);
+                await server.WaitForReleasedSessionsAsync();
             }
 
             using var client = await server.ConnectAsync();

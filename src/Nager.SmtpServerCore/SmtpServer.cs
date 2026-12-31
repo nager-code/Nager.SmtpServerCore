@@ -171,6 +171,11 @@ namespace Nager.SmtpServerCore
         }
 
         /// <inheritdoc />
+        /// <summary>
+        /// The number of sessions that the server still holds something for, see <see cref="SmtpSessionManager.SessionCount"/>.
+        /// </summary>
+        internal int SessionCount => _sessionManager.SessionCount;
+
         void ISmtpSessionEvents.SessionCreated(SessionEventArgs args) => OnSessionCreated(args);
 
         /// <inheritdoc />

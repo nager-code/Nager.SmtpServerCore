@@ -145,7 +145,10 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         public async Task<TestClient> ConnectAndReadGreetingAsync(IPAddress? from = null)
         {
             var client = await ConnectAsync(from: from);
-            await client.ReadReplyAsync();
+            var greeting = await client.ReadReplyAsync();
+
+            // a client that is refused (421) or gets no answer is not one that a test can go on with
+            Assert.True(greeting?.StartsWith("220 ", StringComparison.Ordinal) == true, $"the server did not greet the client but answered: {greeting ?? "nothing"}");
 
             return client;
         }
@@ -176,6 +179,17 @@ namespace Nager.SmtpServerCore.Tests.Helpers
         public async Task WaitForEndedSessionsAsync(int count)
         {
             Assert.True(await WaitUntilAsync(() => EndedSessions >= count), $"{EndedSessions} of {count} sessions have ended");
+        }
+
+        /// <summary>
+        /// Waits until the server holds nothing any more for the sessions that have ended. The application is told that a session
+        /// ended before its connection is closed and its slots are free: a client that connects right after that can still be
+        /// counted as one that has the session open.
+        /// </summary>
+        /// <param name="open">The number of sessions that are still open.</param>
+        public async Task WaitForReleasedSessionsAsync(int open = 0)
+        {
+            Assert.True(await WaitUntilAsync(() => Server.SessionCount <= open), $"the server still holds {Server.SessionCount} session(s), {open} are open");
         }
 
         /// <summary>

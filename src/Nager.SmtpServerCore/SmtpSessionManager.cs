@@ -33,6 +33,12 @@ namespace Nager.SmtpServerCore
             // The semaphore does not hold a resource of the operating system as long as its AvailableWaitHandle is not used.
         }
 
+        /// <summary>
+        /// The number of sessions that the server still holds something for. A session that has ended is one of them until its
+        /// connection is closed and its slots are free, which is after the application has been told that it ended.
+        /// </summary>
+        internal int SessionCount => _sessions.Count;
+
         internal void Run(SmtpSessionContext sessionContext, CancellationToken cancellationToken)
         {
             var handle = new SmtpSessionHandle(new SmtpSession(sessionContext), sessionContext);
