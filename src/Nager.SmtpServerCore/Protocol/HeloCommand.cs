@@ -47,7 +47,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             var response = new SmtpResponse(SmtpReplyCode.Ok, GetGreeting(session));
 
-            await session.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
+            await session.ReplyAsync(response, cancellationToken).ConfigureAwait(false);
 
             return true;
         }

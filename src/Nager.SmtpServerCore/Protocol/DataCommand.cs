@@ -52,17 +52,17 @@ namespace Nager.SmtpServerCore.Protocol
             if (session.IsAuthenticationMissing)
             {
                 // MAIL refuses such a client, but a command of the application can start a transaction as well
-                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
             if (session.Transaction.To.Count == 0)
             {
-                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.NoValidRecipientsGiven, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(SmtpResponse.NoValidRecipientsGiven, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
-            await session.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.StartMailInput, "end with <CRLF>.<CRLF>"), cancellationToken).ConfigureAwait(false);
+            await session.ReplyAsync(new SmtpResponse(SmtpReplyCode.StartMailInput, "end with <CRLF>.<CRLF>"), cancellationToken).ConfigureAwait(false);
 
             // what the store does, e.g. a call of a database, is a part of this activity
             var activity = SmtpServerTelemetry.MessageStarted(session);
@@ -159,13 +159,19 @@ namespace Nager.SmtpServerCore.Protocol
                 // the client is only told that the transaction failed, the application has to be able to find out why
                 session.RaiseResponseException(new SmtpResponseException(SmtpResponse.TransactionFailed, failure!));
 
-                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.TransactionFailed, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(SmtpResponse.TransactionFailed, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
             session.Telemetry.MessageEnded(session, activity, message.Size, response, null);
 
-            await session.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
+            await session.ReplyAsync(response, cancellationToken).ConfigureAwait(false);
+
+            if ((int)response.ReplyCode < 400)
+            {
+                // a client that delivers messages is not one that only tries what the server answers
+                session.MessageAccepted();
+            }
 
             return true;
         }

@@ -43,7 +43,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             session.Transaction.Reset();
 
-            await session.Pipe.Output.WriteReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
+            await session.ReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
 
             return true;
         }

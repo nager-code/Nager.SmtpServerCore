@@ -24,6 +24,11 @@ namespace Nager.SmtpServerCore
         public const int DefaultMaxMessageSize = 25 * 1024 * 1024;
 
         /// <summary>
+        /// The default number of commands of a session that the server may have refused before it ends the session.
+        /// </summary>
+        public const int DefaultMaxErrorsPerSession = 20;
+
+        /// <summary>
         /// The default number of sessions that one client may have at the same time.
         /// </summary>
         public const int DefaultMaxConcurrentSessionsPerClient = 10;
@@ -60,6 +65,7 @@ namespace Nager.SmtpServerCore
                 MaxRetryCount = 5,
                 MaxRcptToCount = 10,
                 MaxAuthenticationAttempts = 3,
+                MaxErrorsPerSession = DefaultMaxErrorsPerSession,
                 MaxConcurrentSessionsPerClient = DefaultMaxConcurrentSessionsPerClient,
                 MaxConnectionsPerClient = DefaultMaxConnectionsPerClient,
                 ConnectionsPerClientPeriod = TimeSpan.FromMinutes(1),
@@ -279,6 +285,29 @@ namespace Nager.SmtpServerCore
             }
 
             _setters.Add(options => options.MaxAuthenticationAttempts = value);
+
+            return this;
+        }
+
+        /// <summary>
+        /// Sets the maximum number of commands of a session that the server may have refused before it ends the session (421),
+        /// the default is <see cref="DefaultMaxErrorsPerSession"/>. A message that is accepted gives the client the whole number again.
+        /// </summary>
+        /// <param name="value">The maximum number of refused commands, 0 for no limit.</param>
+        /// <returns>A OptionsBuilder to continue building on.</returns>
+        /// <remarks>
+        /// Every command counts that is answered with a negative reply (4xx or 5xx), e.g. a recipient that the mailbox filter refuses:
+        /// the limit keeps a client from trying one address after the other. The recipients beyond <see cref="MaxRcptToCount"/> do not count.
+        /// <see cref="MaxRetryCount"/> only counts commands that fail one after the other.
+        /// </remarks>
+        public SmtpServerOptionsBuilder MaxErrorsPerSession(int value)
+        {
+            if (value < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), "The maximum number of errors per session must not be negative.");
+            }
+
+            _setters.Add(options => options.MaxErrorsPerSession = value);
 
             return this;
         }

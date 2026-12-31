@@ -19,6 +19,7 @@ namespace Nager.SmtpServerCore
         // A session that the server ends on its own is closed with 421. 221 is the reply to QUIT: a client that has just sent
         // a command, or the end of a message, would take it for the positive reply to that and consider the message as delivered.
         static readonly SmtpResponse SessionCancelled = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "The session has been cancelled.");
+        static readonly SmtpResponse TooManyErrors = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "too many errors");
         internal static readonly SmtpResponse InputTimeout = new SmtpResponse(SmtpReplyCode.ServiceUnavailable, "Timeout while waiting for input.");
 
         readonly SmtpStateMachine _stateMachine;
@@ -126,6 +127,13 @@ namespace Nager.SmtpServerCore
                 {
                     await ReplyAsync(context, rejection, retries, cancellationToken).ConfigureAwait(false);
                 }
+
+                if (context.HasTooManyErrors && context.IsQuitRequested == false)
+                {
+                    // The client goes on although the server refuses what it sends. Not 221: a client that already sent its next
+                    // command would take that for the positive reply to it.
+                    await ReplyAsync(context, new SmtpResponseException(TooManyErrors, true), retries, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
 
@@ -145,7 +153,7 @@ namespace Nager.SmtpServerCore
 
             try
             {
-                await context.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
+                await context.ReplyAsync(response, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

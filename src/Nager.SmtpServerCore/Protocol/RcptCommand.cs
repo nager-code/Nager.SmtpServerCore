@@ -53,12 +53,14 @@ namespace Nager.SmtpServerCore.Protocol
             if (session.IsAuthenticationMissing)
             {
                 // MAIL refuses such a client, but a command of the application can start a transaction as well
-                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
             if (session.Transaction.To.Count >= session.ServerOptions.MaxRcptToCount)
             {
+                // It is not counted as an error of the client, which cannot know the limit of this server. A client that sends all the
+                // recipients of a message at once would be cut off before it could send the message to those that have been accepted.
                 await session.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.InsufficientStorage, "Too many recipients"), cancellationToken).ConfigureAwait(false);
                 return false;
             }
@@ -79,12 +81,12 @@ namespace Nager.SmtpServerCore.Protocol
 
             if (result.Response != null)
             {
-                await session.Pipe.Output.WriteReplyAsync(result.Response, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(result.Response, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
             session.Transaction.To.Add(Address);
-            await session.Pipe.Output.WriteReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
+            await session.ReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
 
             return true;
         }

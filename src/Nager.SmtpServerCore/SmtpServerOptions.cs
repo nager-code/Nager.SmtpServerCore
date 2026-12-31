@@ -41,6 +41,19 @@ namespace Nager.SmtpServerCore
         public int MaxAuthenticationAttempts { get; internal set; }
 
         /// <summary>
+        /// Gets the maximum number of commands of a session that the server may have refused before it ends the session (421), 0 for no limit.
+        /// A message that is accepted gives the client the whole number again.
+        /// </summary>
+        /// <remarks>
+        /// Every command counts that is answered with a negative reply (4xx or 5xx): a command that is not understood or not expected,
+        /// a sender or a recipient that the <see cref="Storage.IMailboxFilter"/> refuses, a login that fails, a message that is rejected.
+        /// The recipients beyond <see cref="MaxRcptToCount"/> do not count, a client cannot know that limit.
+        /// <see cref="MaxRetryCount"/> only counts commands that fail one after the other, and a recipient that is refused is not one of them:
+        /// without this limit a client can try as many addresses in one session as it likes.
+        /// </remarks>
+        public int MaxErrorsPerSession { get; internal set; }
+
+        /// <summary>
         /// Gets the maximum number of sessions that one client may have at the same time, 0 for no limit.
         /// A client that connects once more is told to come back later (421) and its connection is closed.
         /// </summary>

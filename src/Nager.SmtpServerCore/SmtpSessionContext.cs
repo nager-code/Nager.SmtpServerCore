@@ -5,6 +5,7 @@ using Nager.SmtpServerCore.Net;
 using Nager.SmtpServerCore.Protocol;
 using System;
 using System.Collections.Generic;
+using System.IO.Pipelines;
 using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
@@ -112,6 +113,41 @@ namespace Nager.SmtpServerCore
         internal SmtpCommandContext CommandContext => _commandContext ??= new SmtpCommandContext(this);
 
         internal TimeProvider TimeProvider => _serviceSource.TimeProvider;
+
+        /// <summary>
+        /// Gets the number of commands that the server has refused since the session started, or since the last message that it accepted.
+        /// </summary>
+        internal int Errors { get; private set; }
+
+        /// <summary>
+        /// Gets a value indicating whether the server has refused as many commands of the session as it refuses before it ends a session.
+        /// </summary>
+        internal bool HasTooManyErrors => ServerOptions.MaxErrorsPerSession > 0 && Errors >= ServerOptions.MaxErrorsPerSession;
+
+        /// <summary>
+        /// Sends the reply to a command. A negative reply (4xx or 5xx) is counted: a client that goes on although the server refuses
+        /// what it sends is guessing, e.g. the addresses that exist here, or it does not speak the protocol.
+        /// </summary>
+        /// <param name="response">The reply to the command.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>A task that completes when the reply has been sent.</returns>
+        internal ValueTask<FlushResult> ReplyAsync(SmtpResponse response, CancellationToken cancellationToken)
+        {
+            if ((int)response.ReplyCode >= 400)
+            {
+                Errors++;
+            }
+
+            return Pipe.Output.WriteReplyAsync(response, cancellationToken);
+        }
+
+        /// <summary>
+        /// Gives the client all its errors back, it has delivered a message.
+        /// </summary>
+        internal void MessageAccepted()
+        {
+            Errors = 0;
+        }
 
         /// <summary>
         /// Gets or sets the place of the session among the sessions of its client, null when no limit per client applies to it.

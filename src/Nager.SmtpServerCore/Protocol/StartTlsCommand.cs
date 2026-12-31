@@ -67,7 +67,7 @@ namespace Nager.SmtpServerCore.Protocol
                 throw new SmtpResponseException(TlsNotAvailable, exception);
             }
 
-            await session.Pipe.Output.WriteReplyAsync(SmtpResponse.ServiceReady, cancellationToken).ConfigureAwait(false);
+            await session.ReplyAsync(SmtpResponse.ServiceReady, cancellationToken).ConfigureAwait(false);
 
             await session.UpgradeToTlsAsync(certificate, cancellationToken).ConfigureAwait(false);
 

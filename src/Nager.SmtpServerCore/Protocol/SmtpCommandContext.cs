@@ -35,14 +35,15 @@ namespace Nager.SmtpServerCore.Protocol
         public ISecurableDuplexPipe Pipe => SessionContext.Pipe;
 
         /// <summary>
-        /// Writes a reply to the client.
+        /// Writes a reply to the client. A negative reply (4xx or 5xx) counts for <see cref="SmtpServerOptions.MaxErrorsPerSession"/>,
+        /// like the negative reply of a command of the server.
         /// </summary>
         /// <param name="response">The reply to write.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>A task which asynchronously performs the operation.</returns>
         public ValueTask<FlushResult> WriteReplyAsync(SmtpResponse response, CancellationToken cancellationToken)
         {
-            return SessionContext.Pipe.Output.WriteReplyAsync(response, cancellationToken);
+            return SessionContext.ReplyAsync(response, cancellationToken);
         }
 
         /// <summary>

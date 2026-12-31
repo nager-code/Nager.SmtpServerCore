@@ -58,7 +58,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             if (session.IsAuthenticationMissing)
             {
-                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(SmtpResponse.AuthenticationRequired, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
@@ -68,14 +68,14 @@ namespace Nager.SmtpServerCore.Protocol
             // check if a size has been defined
             if (TryGetMessageSize(out var size) == false)
             {
-                await session.Pipe.Output.WriteReplyAsync(new SmtpResponse(SmtpReplyCode.SyntaxError, "invalid SIZE parameter"), cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(new SmtpResponse(SmtpReplyCode.SyntaxError, "invalid SIZE parameter"), cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
             // check against the server supplied maximum
             if (session.ServerOptions.MaxMessageSizeOptions.Length > 0 && size > session.ServerOptions.MaxMessageSizeOptions.Length)
             {
-                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.SizeLimitExceeded, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(SmtpResponse.SizeLimitExceeded, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
@@ -94,12 +94,12 @@ namespace Nager.SmtpServerCore.Protocol
 
             if (result.Response != null)
             {
-                await session.Pipe.Output.WriteReplyAsync(result.Response, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(result.Response, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
             session.Transaction.From = Address;
-            await session.Pipe.Output.WriteReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
+            await session.ReplyAsync(SmtpResponse.Ok, cancellationToken).ConfigureAwait(false);
 
             return true;
         }

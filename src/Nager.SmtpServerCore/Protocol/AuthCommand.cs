@@ -82,7 +82,7 @@ namespace Nager.SmtpServerCore.Protocol
             if (Mechanism.RequiresUserAuthenticator && session.HasUserAuthenticator == false)
             {
                 // there is nobody who could verify a password
-                await session.Pipe.Output.WriteReplyAsync(SmtpResponse.CommandNotImplemented, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(SmtpResponse.CommandNotImplemented, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
@@ -97,7 +97,7 @@ namespace Nager.SmtpServerCore.Protocol
 
             if (result.IsInvalid)
             {
-                await session.Pipe.Output.WriteReplyAsync(InvalidAuthenticationData, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(InvalidAuthenticationData, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
@@ -113,7 +113,7 @@ namespace Nager.SmtpServerCore.Protocol
 
                 var response = new SmtpResponse(SmtpReplyCode.AuthenticationFailed, $"authentication failed, {remaining} attempt(s) remaining.");
 
-                await session.Pipe.Output.WriteReplyAsync(response, cancellationToken).ConfigureAwait(false);
+                await session.ReplyAsync(response, cancellationToken).ConfigureAwait(false);
 
                 if (remaining <= 0)
                 {
@@ -127,7 +127,7 @@ namespace Nager.SmtpServerCore.Protocol
             // The session is authenticated when the client is told so, not a moment later. A mechanism can only succeed with a user.
             session.Authentication = new AuthenticationContext(result.User!);
 
-            await session.Pipe.Output.WriteReplyAsync(SmtpResponse.AuthenticationSuccessful, cancellationToken).ConfigureAwait(false);
+            await session.ReplyAsync(SmtpResponse.AuthenticationSuccessful, cancellationToken).ConfigureAwait(false);
 
             session.RaiseSessionAuthenticated();
 
